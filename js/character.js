@@ -1,0 +1,304 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildWeaponMesh, WEAPONS } from './weapons.js';
+import { clamp, lerp } from './noise.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const PI = Math.PI;
+
+export const SKIN_TONES = ['#f1c9a5', '#e0ac7e', '#c68a5a', '#a86b3d', '#7d4a26', '#55331a'];
+export const HAIR_COLORS = ['#1b1410', '#3b2414', '#6b4423', '#a8763e', '#d9b46a', '#8c2f1a', '#c9c3b8', '#2b2b33'];
+export const OUTFIT_COLORS = ['#2f5d3a', '#24476b', '#7a2e2a', '#5b4a2f', '#3c3c44', '#6b5a8a', '#2e6b66', '#8a6a1f', '#4a2f2a', '#1f2a24'];
+export const HAIR_STYLES = ['short', 'long', 'ponytail', 'buzz', 'braid'];
+
+export function randomLook(r = Math.random) {
+  const pick = (a) => a[Math.floor(r() * a.length)];
+  return { skin: pick(SKIN_TONES), hair: pick(HAIR_COLORS), shirt: pick(OUTFIT_COLORS), pants: pick(['#3b3326', '#2a2e33', '#4a3b2a', '#30362b', '#232323']), style: pick(HAIR_STYLES), sleeves: r() < 0.6 };
+}
+
+const BONES = [
+  ['root', null, [0, 0, 0]], ['hips', 'root', [0, 0.98, 0]], ['spine', 'hips', [0, 0.12, 0]], ['chest', 'spine', [0, 0.22, 0]],
+  ['neck', 'chest', [0, 0.24, 0]], ['head', 'neck', [0, 0.1, 0]],
+  ['shL', 'chest', [0.2, 0.17, 0]], ['elL', 'shL', [0, -0.29, 0]], ['haL', 'elL', [0, -0.26, 0]],
+  ['shR', 'chest', [-0.2, 0.17, 0]], ['elR', 'shR', [0, -0.29, 0]], ['haR', 'elR', [0, -0.26, 0]],
+  ['thL', 'hips', [0.1, -0.05, 0]], ['knL', 'thL', [0, -0.43, 0]], ['ftL', 'knL', [0, -0.43, 0]],
+  ['thR', 'hips', [-0.1, -0.05, 0]], ['knR', 'thR', [0, -0.43, 0]], ['ftR', 'knR', [0, -0.43, 0]],
+];
+
+function buildSkinned(boneDefs, parts) {
+  const index = {}; boneDefs.forEach(([n], i) => index[n] = i);
+  const geos = [], col = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  for (const [geo, bone, color, pos, rot, scl] of parts) {
+    e.set(...(rot || [0, 0, 0])); q.setFromEuler(e);
+    m.compose(V(...pos), q, V(...(scl || [1, 1, 1])));
+    geo.applyMatrix4(m);
+    const n = geo.attributes.position.count, c = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    col.set(color);
+    for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; si[i * 4] = index[bone]; sw[i * 4] = 1; }
+    geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    geos.push(geo);
+  }
+  const geo = mergeGeometries(geos);
+  const bones = {}, list = [];
+  for (const [n, p, pos] of boneDefs) { const b = new THREE.Bone(); b.name = n; b.position.set(...pos); if (p) bones[p].add(b); bones[n] = b; list.push(b); }
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02 });
+  const mesh = new THREE.SkinnedMesh(geo, mat);
+  mesh.add(bones.root); bones.root.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(list));
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  geo.computeBoundingSphere(); geo.boundingSphere.radius += 1.2;
+  return { mesh, bones, mat };
+}
+
+// keyframe helper: keys = [[t, value], ...]
+function kf(p, keys) {
+  if (p <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    if (p <= keys[i][0]) { const [t0, a] = keys[i - 1], [t1, b] = keys[i]; let t = (p - t0) / (t1 - t0); t = t * t * (3 - 2 * t); return a + (b - a) * t; }
+  }
+  return keys[keys.length - 1][1];
+}
+
+export class Humanoid {
+  constructor(look) {
+    const L = { skin: '#c68a5a', hair: '#3b2414', shirt: '#2f5d3a', pants: '#3b3326', boot: '#2a1d13', belt: '#17110c', eye: '#141414', ...look };
+    const skinDark = new THREE.Color(L.skin).multiplyScalar(0.85).getStyle();
+    const sleeve = L.sleeves ? L.shirt : L.skin;
+    const S = (r, w = 16, h = 12, ...a) => new THREE.SphereGeometry(r, w, h, ...a);
+    const C = (r, l, rs = 14) => new THREE.CapsuleGeometry(r, l, 6, rs);
+    const Cy = (a, b, h, s = 16) => new THREE.CylinderGeometry(a, b, h, s);
+    const parts = [
+      [S(0.165, 20, 14), 'hips', L.pants, [0, 0.97, 0], null, [1.1, 0.8, 0.85]],
+      [Cy(0.163, 0.163, 0.06, 22), 'hips', L.belt, [0, 1.04, 0], null, [1, 1, 0.82]],
+      [S(0.025, 8, 6), 'hips', '#a88a3c', [0, 1.04, 0.135]],
+      [C(0.14, 0.12, 18), 'spine', L.shirt, [0, 1.17, 0], null, [1.05, 1, 0.78]],
+      [C(0.165, 0.16, 20), 'chest', L.shirt, [0, 1.38, 0], null, [1.18, 1, 0.8]],
+      [S(0.072, 14, 10), 'chest', L.shirt, [0.19, 1.48, 0]], [S(0.072, 14, 10), 'chest', L.shirt, [-0.19, 1.48, 0]],
+      [Cy(0.07, 0.09, 0.05, 18), 'chest', new THREE.Color(L.shirt).multiplyScalar(0.7).getStyle(), [0, 1.53, 0]],
+      [Cy(0.05, 0.058, 0.14, 12), 'neck', L.skin, [0, 1.58, 0]],
+      [S(0.115, 24, 18), 'head', L.skin, [0, 1.75, 0.005], null, [0.93, 1.08, 1]],
+      [S(0.022, 8, 6), 'head', skinDark, [0, 1.735, 0.112], null, [1, 1.3, 1]],
+      [S(0.017, 8, 6), 'head', L.eye, [0.042, 1.765, 0.098]], [S(0.017, 8, 6), 'head', L.eye, [-0.042, 1.765, 0.098]],
+      [S(0.03, 8, 6), 'head', skinDark, [0.108, 1.75, 0], null, [0.5, 1, 0.8]], [S(0.03, 8, 6), 'head', skinDark, [-0.108, 1.75, 0], null, [0.5, 1, 0.8]],
+      [S(0.03, 8, 6), 'head', new THREE.Color(L.skin).multiplyScalar(0.72).getStyle(), [0, 1.695, 0.1], null, [1.2, 0.25, 0.5]],
+    ];
+    // hair
+    const cap = (t = 0.52) => S(0.124, 22, 12, 0, PI * 2, 0, PI * t);
+    if (L.style === 'buzz') parts.push([S(0.119, 22, 12, 0, PI * 2, 0, PI * 0.45), 'head', L.hair, [0, 1.756, -0.004], null, [0.96, 1.05, 1.02]]);
+    else parts.push([cap(), 'head', L.hair, [0, 1.758, -0.01], null, [0.97, 1.06, 1.06]]);
+    if (L.style === 'long') { parts.push([C(0.085, 0.14, 16), 'head', L.hair, [0, 1.64, -0.065], null, [1.25, 1, 0.62]]); parts.push([S(0.07, 12, 10), 'chest', L.hair, [0, 1.52, -0.1], null, [1.4, 1, 0.6]]); }
+    if (L.style === 'ponytail') { parts.push([C(0.035, 0.2, 10), 'head', L.hair, [0, 1.66, -0.15], [0.35, 0, 0]]); parts.push([S(0.04, 10, 8), 'head', L.hair, [0, 1.78, -0.12]]); }
+    if (L.style === 'braid') for (let i = 0; i < 5; i++) parts.push([S(0.035 - i * 0.003, 10, 8), 'chest', L.hair, [0, 1.7 - i * 0.065, -0.13 - i * 0.012]]);
+    // arms
+    for (const [s, x] of [['L', 0.2], ['R', -0.2]]) {
+      parts.push([C(0.056, 0.17), 'sh' + s, L.shirt, [x, 1.345, 0]]);
+      parts.push([S(0.052, 12, 10), 'el' + s, sleeve, [x, 1.2, 0]]);
+      parts.push([C(0.047, 0.17), 'el' + s, sleeve, [x, 1.07, 0]]);
+      parts.push([Cy(0.05, 0.05, 0.05, 12), 'el' + s, '#3a2a1c', [x, 0.99, 0]]);
+      parts.push([S(0.05, 12, 10), 'ha' + s, L.skin, [x, 0.905, 0.005], null, [0.75, 1.15, 0.6]]);
+    }
+    // legs
+    for (const [s, x] of [['L', 0.1], ['R', -0.1]]) {
+      parts.push([C(0.078, 0.28), 'th' + s, L.pants, [x, 0.72, 0]]);
+      parts.push([S(0.068, 12, 10), 'kn' + s, L.pants, [x, 0.5, 0]]);
+      parts.push([C(0.062, 0.26), 'kn' + s, L.pants, [x, 0.3, 0]]);
+      parts.push([Cy(0.07, 0.066, 0.16, 14), 'kn' + s, L.boot, [x, 0.16, 0]]);
+      parts.push([C(0.062, 0.14), 'ft' + s, L.boot, [x, 0.065, 0.045], [PI / 2, 0, 0], [1, 1, 0.8]]);
+    }
+    const { mesh, bones, mat } = buildSkinned(BONES, parts);
+    this.mesh = mesh; this.b = bones; this.mat = mat;
+    this.obj = new THREE.Group(); this.obj.add(mesh);
+    this.gripR = new THREE.Group(); this.gripR.position.set(0, -0.05, 0.01); this.gripR.rotation.x = PI / 2; bones.haR.add(this.gripR);
+    this.gripL = new THREE.Group(); this.gripL.position.set(0, -0.05, 0.01); bones.haL.add(this.gripL);
+    // nocked arrow (bows)
+    this.nock = buildWeaponMesh('arrowProj'); this.nock.visible = false; this.obj.add(this.nock);
+    this.quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x5a3a20, roughness: 0.9 }));
+    this.quiver.position.set(-0.1, 0.05, -0.17); this.quiver.rotation.z = 0.35; this.quiver.visible = false; bones.chest.add(this.quiver);
+    this.phase = 0; this.t = 0; this.weapon = null; this.flash = 0;
+    this.cur = {}; for (const n in bones) this.cur[n] = [0, 0, 0];
+  }
+  setWeapon(type) {
+    if (this.weaponType === type) return;
+    this.weaponType = type;
+    if (this.weapon) { this.weapon.parent.remove(this.weapon); this.weapon = null; }
+    if (!type || type === 'fists') { this.quiver.visible = false; return; }
+    const w = WEAPONS[type];
+    this.weapon = buildWeaponMesh(type);
+    (w.leftHand ? this.gripL : this.gripR).add(this.weapon);
+    this.quiver.visible = !!(w.ammo === 'arrow');
+  }
+  hurt() { this.flash = 1; }
+  // s: {speed, grounded, crouch, sprint, swim, action, actionT, block, draw, aiming, pitch, dead, deadT, limp, channel}
+  update(dt, s) {
+    this.t += dt;
+    const b = this.b, T = {}; for (const n in b) T[n] = [0, 0, 0];
+    const sp = s.speed || 0, amp = clamp(sp / 6, 0, 1.15);
+    this.phase += dt * (sp > 0.15 ? 2.4 + sp * 1.25 : 0);
+    const ph = this.phase, sn = Math.sin(ph), cs = Math.cos(ph);
+    let hipY = 0.98 - Math.abs(Math.sin(ph)) * 0.045 * amp;
+    // locomotion
+    T.thL[0] = -sn * 0.72 * amp; T.thR[0] = sn * 0.72 * amp;
+    T.knL[0] = amp * (0.15 + 1.05 * Math.max(0, cs)); T.knR[0] = amp * (0.15 + 1.05 * Math.max(0, -cs));
+    T.ftL[0] = -T.thL[0] * 0.25; T.ftR[0] = -T.thR[0] * 0.25;
+    T.shL[0] = sn * 0.62 * amp; T.shR[0] = -sn * 0.62 * amp;
+    T.shL[2] = 0.07; T.shR[2] = -0.07;
+    T.elL[0] = -0.25 - 0.55 * amp; T.elR[0] = -0.25 - 0.55 * amp;
+    T.spine[0] = 0.08 * amp + (s.sprint ? 0.12 : 0); T.spine[1] = sn * 0.12 * amp; T.chest[1] = -sn * 0.08 * amp;
+    T.chest[0] = Math.sin(this.t * 1.9) * 0.02; T.head[0] = -T.spine[0] * 0.6;
+    if (s.limp) { T.knR[0] *= 0.3; hipY -= Math.max(0, sn) * 0.05 * amp; T.spine[2] = sn * 0.08 * amp; }
+    if (!s.grounded && !s.swim) { T.thL[0] = -0.6; T.thR[0] = 0.1; T.knL[0] = 1.0; T.knR[0] = 0.5; T.shL[2] = 0.5; T.shR[2] = -0.5; }
+    if (s.crouch) { hipY -= 0.33; T.thL[0] += -1.05; T.thR[0] += -1.05; T.knL[0] += 1.75; T.knR[0] += 1.75; T.ftL[0] -= 0.7; T.ftR[0] -= 0.7; T.spine[0] += 0.4; T.head[0] -= 0.3; }
+    if (s.swim) {
+      hipY = 0.98; const k = this.t * 3;
+      T.shL[0] = -1.3 + Math.sin(k) * 0.7; T.shR[0] = -1.3 + Math.sin(k) * 0.7; T.shL[2] = 0.5 + Math.cos(k) * 0.5; T.shR[2] = -0.5 - Math.cos(k) * 0.5;
+      T.thL[0] = Math.sin(k * 2) * 0.3; T.thR[0] = -Math.sin(k * 2) * 0.3; T.knL[0] = 0.3; T.knR[0] = 0.3;
+    }
+    const w = WEAPONS[this.weaponType || 'fists'];
+    // holding pose
+    if (this.weaponType && this.weaponType !== 'fists' && !s.swim) {
+      if (w.leftHand) { T.elL[0] = -0.5; }
+      else if (w.twoHand) { T.shR[0] = -0.5; T.elR[0] = -1.0; T.shL[0] = -0.6; T.elL[0] = -1.2; T.shL[1] = -0.4; T.shL[2] = -0.25; }
+      else { T.elR[0] = Math.min(T.elR[0], -0.55); }
+      if (w.kind === 'crossbow' || w.kind === 'blow') { T.shR[0] = -0.4; T.elR[0] = -1.1; }
+    }
+    // gripL orientation for bows (hang vs aim)
+    const aimBlend = s.aiming ? 1 : 0;
+    this.gripL.rotation.x = lerp(this.gripL.rotation.x, aimBlend * PI / 2, 1 - Math.exp(-dt * 12));
+    // aiming ranged
+    const pitch = s.pitch || 0;
+    this.nock.visible = false;
+    if (s.aiming && !s.swim) {
+      if (w.kind === 'bow') {
+        const d = s.draw || 0;
+        T.shL[0] = -1.52 - pitch; T.shL[2] = 0.05; T.elL[0] = 0;
+        T.shR[0] = -1.5 - pitch; T.shR[1] = 0.35; T.elR[0] = -0.4 - 1.9 * d; T.chest[1] = -0.3; T.spine[1] = -0.15;
+        if (s.hasAmmo) { this.nock.visible = true; this.nock.position.set(0.05, 1.47 + Math.sin(pitch) * 0.4, 0.45 - d * 0.45); this.nock.rotation.set(-pitch, 0, 0); }
+      } else if (w.kind === 'crossbow' || w.kind === 'blow') {
+        T.shR[0] = -1.45 - pitch; T.elR[0] = -0.25; T.shL[0] = -1.4 - pitch; T.shL[1] = -0.35; T.elL[0] = -0.45;
+        if (w.kind === 'blow') { T.shR[0] = -1.2 - pitch; T.elR[0] = -1.5; T.shL[0] = -1.25 - pitch; T.elL[0] = -1.4; }
+      } else if (w.kind === 'thrown') {
+        T.shR[0] = -2.6; T.elR[0] = -1.2; T.shL[0] = -1.0; T.chest[1] = -0.3;
+      }
+    }
+    if (s.block && !s.aiming) { T.shR[0] = -1.25; T.shR[2] = 0.55; T.elR[0] = -1.45; T.shL[0] = -1.0; T.elL[0] = -1.4; T.shL[2] = -0.3; }
+    // channel (bandaging/eating/drinking)
+    if (s.channel) { const k = Math.sin(this.t * 8) * 0.15; T.shR[0] = -1.1 + k; T.elR[0] = -1.6; T.shL[0] = -0.9 - k; T.elL[0] = -1.5; T.head[0] = 0.35; }
+    // attacks
+    const a = s.action, p = s.actionT || 0;
+    if (a === 'slash' || a === 'heavy') {
+      const two = a === 'heavy';
+      T.shR[0] = kf(p, [[0, -0.5], [0.35, -2.7], [0.55, -0.4], [1, -0.5]]);
+      T.shR[2] = kf(p, [[0, -0.1], [0.35, -0.6], [0.55, 0.55], [1, -0.1]]);
+      T.elR[0] = kf(p, [[0, -0.6], [0.35, -1.3], [0.55, -0.15], [1, -0.6]]);
+      T.spine[1] = kf(p, [[0, 0], [0.35, 0.45], [0.55, -0.5], [1, 0]]);
+      T.spine[0] += kf(p, [[0, 0], [0.35, -0.1], [0.55, 0.3], [1, 0]]);
+      if (two) { T.shL[0] = T.shR[0] + 0.2; T.shL[2] = -0.3; T.elL[0] = T.elR[0] - 0.2; T.shL[1] = -0.5; }
+    } else if (a === 'thrust' || a === 'stab') {
+      const k = a === 'stab' ? 0.8 : 1;
+      T.shR[0] = kf(p, [[0, -0.6], [0.3, -0.9 * k], [0.5, -1.55], [1, -0.6]]);
+      T.elR[0] = kf(p, [[0, -1.0], [0.3, -2.0], [0.5, -0.05], [1, -1.0]]);
+      T.spine[1] = kf(p, [[0, 0], [0.3, 0.35], [0.5, -0.35], [1, 0]]);
+      if (WEAPONS[this.weaponType]?.twoHand) { T.shL[0] = T.shR[0] + 0.3; T.elL[0] = -0.9; T.shL[1] = -0.5; }
+    } else if (a === 'punch') {
+      T.shR[0] = kf(p, [[0, -0.7], [0.3, -0.9], [0.5, -1.55], [1, -0.7]]);
+      T.elR[0] = kf(p, [[0, -2.0], [0.3, -2.2], [0.5, -0.1], [1, -2.0]]);
+      T.shL[0] = -0.8; T.elL[0] = -2.0; T.spine[1] = kf(p, [[0, 0], [0.3, 0.3], [0.5, -0.4], [1, 0]]);
+    } else if (a === 'throw') {
+      T.shR[0] = kf(p, [[0, -1.0], [0.35, -2.9], [0.55, -0.9], [1, -0.6]]);
+      T.elR[0] = kf(p, [[0, -0.6], [0.35, -1.5], [0.55, -0.1], [1, -0.6]]);
+      T.spine[1] = kf(p, [[0, 0], [0.35, 0.5], [0.55, -0.5], [1, 0]]);
+      T.shL[0] = kf(p, [[0, -0.5], [0.35, -1.2], [0.6, -0.2]]);
+    } else if (a === 'reload') {
+      T.shR[0] = -0.9; T.elR[0] = -1.6 + Math.sin(p * PI * 2) * 0.4; T.shL[0] = -0.8; T.elL[0] = -0.6; T.head[0] = 0.4;
+    }
+    // aim pitch for chest/head
+    if (!s.dead) { T.chest[0] += -pitch * 0.25; T.head[0] += -pitch * 0.35; }
+    // death
+    const r = 1 - Math.exp(-dt * (a ? 22 : 13));
+    for (const n in T) { const c = this.cur[n], t = T[n]; c[0] += (t[0] - c[0]) * r; c[1] += (t[1] - c[1]) * r; c[2] += (t[2] - c[2]) * r; b[n].rotation.set(c[0], c[1], c[2]); }
+    b.hips.position.y += (hipY - b.hips.position.y) * r;
+    if (s.dead) {
+      const d = clamp((s.deadT || 0) / 0.7, 0, 1), e = d * d;
+      b.root.rotation.x = -PI / 2 * e; b.root.position.y = 0.1 * e;
+      b.shL.rotation.z = 1.2 * e; b.shR.rotation.z = -1.2 * e; b.thL.rotation.x = -0.2; b.knL.rotation.x = 0.3;
+    } else { b.root.rotation.x = 0; b.root.position.y = 0; }
+    // weapon swing alignment for one-handed bows held in left hand
+    if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); this.mat.emissive.setRGB(this.flash * 0.6, 0, 0); }
+  }
+}
+
+// ---------------- Mutt (wolf-like beast) ----------------
+const MUTT_BONES = [
+  ['root', null, [0, 0, 0]], ['body', 'root', [0, 0.78, 0]], ['neck', 'body', [0, 0.12, 0.45]], ['head', 'neck', [0, 0.08, 0.2]], ['tail', 'body', [0, 0.1, -0.52]],
+  ['fl', 'body', [0.17, -0.08, 0.36]], ['flk', 'fl', [0, -0.33, 0]], ['fr', 'body', [-0.17, -0.08, 0.36]], ['frk', 'fr', [0, -0.33, 0]],
+  ['bl', 'body', [0.17, -0.06, -0.38]], ['blk', 'bl', [0, -0.33, 0]], ['br', 'body', [-0.17, -0.06, -0.38]], ['brk', 'br', [0, -0.33, 0]],
+];
+export class Mutt {
+  constructor() {
+    const fur = '#2a2420', fur2 = '#4a3e33', belly = '#5b4b3d';
+    const S = (r, w = 14, h = 10) => new THREE.SphereGeometry(r, w, h);
+    const C = (r, l) => new THREE.CapsuleGeometry(r, l, 6, 12);
+    const parts = [
+      [C(0.27, 0.62), 'body', fur, [0, 0.8, -0.02], [PI / 2, 0, 0], [1, 1, 0.95]],
+      [S(0.3, 16, 12), 'body', fur2, [0, 0.86, 0.28], null, [1, 1.05, 1]],
+      [S(0.22), 'body', belly, [0, 0.66, 0.0], null, [0.9, 0.6, 1.8]],
+      [C(0.15, 0.22), 'neck', fur2, [0, 0.98, 0.55], [1.0, 0, 0]],
+      [S(0.17, 16, 12), 'head', fur, [0, 1.06, 0.74], null, [1, 0.92, 1.1]],
+      [C(0.075, 0.18), 'head', fur2, [0, 1.0, 0.92], [PI / 2, 0, 0]],
+      [S(0.035, 8, 6), 'head', '#0a0a0a', [0, 1.01, 1.04]],
+      [new THREE.ConeGeometry(0.06, 0.16, 8), 'head', fur, [0.09, 1.2, 0.7], [-0.2, 0, -0.25]],
+      [new THREE.ConeGeometry(0.06, 0.16, 8), 'head', fur, [-0.09, 1.2, 0.7], [-0.2, 0, 0.25]],
+      [C(0.05, 0.42), 'tail', fur, [0, 0.82, -0.78], [-1.0, 0, 0]],
+    ];
+    for (const [n, x, z] of [['fl', 0.17, 0.36], ['fr', -0.17, 0.36], ['bl', 0.17, -0.38], ['br', -0.17, -0.38]]) {
+      parts.push([C(0.075, 0.22), n, fur, [x, 0.55, z]]);
+      parts.push([C(0.05, 0.26), n + 'k', fur2, [x, 0.22, z]]);
+      parts.push([S(0.06, 10, 8), n + 'k', '#1a1512', [x, 0.05, z + 0.04], null, [1, 0.6, 1.4]]);
+    }
+    const { mesh, bones, mat } = buildSkinned(MUTT_BONES, parts);
+    mat.roughness = 0.95;
+    this.mesh = mesh; this.b = bones; this.mat = mat;
+    this.obj = new THREE.Group(); this.obj.add(mesh); this.obj.scale.setScalar(1.15);
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3010, emissiveIntensity: 3 });
+    for (const x of [0.07, -0.07]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), eyeMat); e.position.set(x, 0.12, 0.22); bones.head.add(e); }
+    this.phase = 0; this.t = 0; this.flash = 0;
+  }
+  update(dt, s) {
+    this.t += dt; const b = this.b, sp = s.speed || 0, amp = clamp(sp / 7, 0, 1);
+    this.phase += dt * (sp > 0.1 ? 3 + sp * 1.2 : 0);
+    const ph = this.phase;
+    b.fl.rotation.x = Math.sin(ph) * 0.8 * amp; b.fr.rotation.x = Math.sin(ph + 0.5) * 0.8 * amp;
+    b.bl.rotation.x = Math.sin(ph + PI) * 0.8 * amp; b.br.rotation.x = Math.sin(ph + PI + 0.5) * 0.8 * amp;
+    b.flk.rotation.x = -Math.max(0, Math.cos(ph)) * 0.9 * amp; b.frk.rotation.x = -Math.max(0, Math.cos(ph + 0.5)) * 0.9 * amp;
+    b.blk.rotation.x = Math.max(0, Math.cos(ph + PI)) * 0.8 * amp; b.brk.rotation.x = Math.max(0, Math.cos(ph + PI + 0.5)) * 0.8 * amp;
+    b.body.position.y = 0.78 + Math.sin(ph * 2) * 0.04 * amp; b.body.rotation.x = Math.sin(ph) * 0.06 * amp;
+    b.tail.rotation.x = 0.3 + Math.sin(this.t * 6) * 0.15; b.tail.rotation.y = Math.sin(this.t * 4) * 0.3;
+    const atk = s.attackT > 0 ? Math.sin(clamp(s.attackT, 0, 1) * PI) : 0;
+    b.neck.rotation.x = 0.1 + atk * 0.5 - (sp < 0.5 ? Math.sin(this.t) * 0.05 : 0); b.head.rotation.x = -atk * 0.4;
+    if (s.dead) { const d = clamp(s.deadT / 0.5, 0, 1); b.root.rotation.z = PI / 2 * d; b.root.position.y = 0.2 * d; }
+    if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); this.mat.emissive.setRGB(this.flash * 0.6, 0, 0); }
+  }
+}
+
+// ---------------- Rabbit (food source) ----------------
+export class Rabbit {
+  constructor() {
+    const m = new THREE.MeshStandardMaterial({ color: 0x9a8064, roughness: 0.95 });
+    const w = new THREE.MeshStandardMaterial({ color: 0xe8e0d4, roughness: 0.95 });
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), m); body.scale.set(1, 0.85, 1.35); body.position.set(0, 0.15, 0); g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), m); head.position.set(0, 0.25, 0.17); g.add(head);
+    for (const x of [0.035, -0.035]) { const e = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.12, 4, 8), m); e.position.set(x, 0.37, 0.15); e.rotation.x = -0.2; g.add(e); }
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), w); tail.position.set(0, 0.17, -0.2); g.add(tail);
+    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    this.obj = g; this.body = body; this.t = Math.random() * 10;
+  }
+  update(dt, speed, dead) {
+    this.t += dt;
+    if (dead) { this.obj.rotation.z = PI / 2; return; }
+    const hop = speed > 0.3 ? Math.abs(Math.sin(this.t * 9)) * 0.18 : 0;
+    this.body.position.y = 0.15 + hop; this.obj.children.forEach((c, i) => { if (i > 0) c.position.y = [0, 0.25, 0.37, 0.37, 0.17][i] + hop; });
+  }
+}

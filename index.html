@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildwood Trials</title>
+<meta name="description" content="A third-person survival arena game in a lush forest. 24 tributes, one survivor.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="fxOverlay"></div>
+
+<!-- Loading / splash -->
+<div id="splash" class="screen show">
+  <div class="splash-inner">
+    <div class="sigil"></div>
+    <h1 class="title">WILDWOOD<span>TRIALS</span></h1>
+    <p id="loadText" class="sub">Growing the forest…</p>
+    <div class="bar"><div id="loadBar"></div></div>
+    <button id="enterBtn" class="btn big hidden">Enter the Arena</button>
+  </div>
+</div>
+
+<!-- Main menu -->
+<div id="menu" class="screen">
+  <div class="menu-left">
+    <h1 class="title small">WILDWOOD<span>TRIALS</span></h1>
+    <p class="tag">24 tributes. One forest. One survivor.</p>
+    <div class="menu-buttons">
+      <button class="btn" data-act="solo">Play Solo <small>vs 23 bots</small></button>
+      <button class="btn" data-act="host">Create Private Lobby</button>
+      <button class="btn" data-act="join">Join Private Lobby</button>
+      <button class="btn ghost" data-act="custom">Customize Tribute</button>
+      <button class="btn ghost" data-act="settings">Settings</button>
+      <button class="btn ghost" data-act="howto">How to Play</button>
+    </div>
+    <p class="foot">Music & sound are generated live in your browser.</p>
+  </div>
+</div>
+
+<!-- Panels -->
+<div id="panel" class="panel hidden">
+  <div class="panel-card">
+    <button class="close" id="panelClose" aria-label="Close">×</button>
+    <div id="panelBody"></div>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmark"></div>
+  <div id="compass"><div id="compassStrip"></div><div class="needle"></div></div>
+  <div id="topRight">
+    <div class="pill"><b id="aliveCount">24</b> alive</div>
+    <div class="pill"><b id="killCount">0</b> kills</div>
+    <div class="pill" id="clockPill">Day 1</div>
+  </div>
+  <div id="killfeed"></div>
+  <canvas id="minimap" width="180" height="180"></canvas>
+  <div id="zoneInfo"></div>
+  <div id="announce"></div>
+  <div id="subAnnounce"></div>
+  <div id="countdown"></div>
+  <div id="prompt"></div>
+  <div id="channel"><div class="ring"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/></svg></div><span id="channelText"></span></div>
+  <div id="stats">
+    <div class="stat hp"><label>Health</label><div class="sbar"><div></div></div></div>
+    <div class="stat st"><label>Stamina</label><div class="sbar"><div></div></div></div>
+    <div class="stat hu"><label>Hunger</label><div class="sbar"><div></div></div></div>
+    <div class="stat th"><label>Thirst</label><div class="sbar"><div></div></div></div>
+    <div id="injuries"></div>
+  </div>
+  <div id="hotbar"></div>
+  <div id="pouch"></div>
+  <div id="bigmap" class="hidden"><canvas id="bigmapCanvas" width="640" height="640"></canvas><p>M to close</p></div>
+  <div id="inventory" class="hidden"></div>
+  <div id="chatLog"></div>
+  <input id="chatInput" class="hidden" maxlength="120" placeholder="Say something…">
+  <div id="clickToPlay" class="hidden">Click to control your tribute</div>
+</div>
+
+<!-- Pause -->
+<div id="pause" class="screen dim">
+  <div class="center-card">
+    <h2>Paused</h2>
+    <p class="muted" id="pauseNote">The Trials continue while you're away.</p>
+    <button class="btn" id="resumeBtn">Resume</button>
+    <button class="btn ghost" id="pauseSettings">Settings</button>
+    <button class="btn ghost" id="pauseHowto">Controls</button>
+    <button class="btn danger" id="quitBtn">Leave Match</button>
+  </div>
+</div>
+
+<!-- End / death -->
+<div id="endScreen" class="screen dim">
+  <div class="center-card">
+    <h2 id="endTitle">Fallen</h2>
+    <p id="endSub" class="muted"></p>
+    <div id="endStats"></div>
+    <button class="btn" id="spectateBtn">Spectate</button>
+    <button class="btn ghost" id="menuBtn">Main Menu</button>
+  </div>
+</div>
+<div id="spectateBar" class="hidden">Spectating <b id="specName"></b> · Click for next · <a href="#" id="specMenu">Main menu</a></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

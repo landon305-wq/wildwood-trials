@@ -1,0 +1,288 @@
+import * as THREE from 'three';
+import { World } from './world.js';
+import { Humanoid, randomLook, SKIN_TONES, HAIR_COLORS, OUTFIT_COLORS, HAIR_STYLES } from './character.js';
+import { setWeaponEnv } from './weapons.js';
+import { AudioEngine } from './audio.js';
+import { Net } from './net.js';
+import { Game } from './game.js';
+import { rng } from './noise.js';
+
+const $ = (id) => document.getElementById(id);
+// Pointer-lock requests outside a user gesture reject; swallow those quietly.
+const _rpl = HTMLCanvasElement.prototype.requestPointerLock;
+HTMLCanvasElement.prototype.requestPointerLock = function (...a) { try { const p = _rpl.apply(this, a); if (p && p.catch) p.catch(() => { }); return p; } catch (e) { } };
+const BOT_NAMES = ['Rowan', 'Wren', 'Juniper', 'Cass', 'Thorne', 'Briar', 'Lark', 'Hollis', 'Ember', 'Sage', 'Flint', 'Ivy', 'Reed', 'Maren', 'Quill', 'Fenn', 'Tamsin', 'Corin', 'Linnea', 'Bram', 'Isla', 'Dax', 'Nell', 'Orrin', 'Petra', 'Kestrel', 'Soren', 'Ada', 'Bastian', 'Mira', 'Ansel', 'Odette'];
+
+// ---------- settings ----------
+const DEFAULTS = { name: '', look: null, quality: 1, music: 0.6, sfx: 0.8, sens: 1, invertY: false, fov: 72, difficulty: 'normal' };
+function loadSettings() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('wwt-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; } }
+function saveSettings() { try { localStorage.setItem('wwt-settings', JSON.stringify(app.settings)); } catch (e) { } }
+
+const app = { settings: loadSettings(), paused: false, game: null };
+window.__wwtApp = app; // handy for debugging from the console
+if (!app.settings.look) app.settings.look = randomLook();
+if (!app.settings.name) app.settings.name = 'Tribute' + Math.floor(100 + Math.random() * 900);
+const Q = app.settings.quality;
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: Q > 0, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, [1, 1.25, 2][Q]));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
+renderer.shadowMap.enabled = Q > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(app.settings.fov, window.innerWidth / window.innerHeight, 0.15, 9000);
+Object.assign(app, { renderer, scene, camera, audio: new AudioEngine(), net: null });
+app.audio.setVolumes(app.settings.music, app.settings.sfx);
+window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+
+// ---------- boot ----------
+let preview = null;
+(async function boot() {
+  try {
+    app.world = await World.create(renderer, scene, Q, (msg, f) => { $('loadText').textContent = msg; $('loadBar').style.width = (f * 100).toFixed(0) + '%'; });
+  } catch (e) {
+    console.error(e); $('loadText').textContent = 'Could not start the 3D engine: ' + e.message; return;
+  }
+  setWeaponEnv(app.world.envTex);
+  buildPreview();
+  $('loadText').textContent = 'The forest is ready.';
+  $('enterBtn').classList.remove('hidden');
+  requestAnimationFrame(loop);
+})();
+
+$('enterBtn').onclick = () => {
+  app.audio.init(); app.audio.setVolumes(app.settings.music, app.settings.sfx); app.audio.setMode('menu');
+  $('splash').classList.remove('show'); $('menu').classList.add('show');
+};
+
+function buildPreview() {
+  if (preview) scene.remove(preview.obj);
+  preview = new Humanoid(app.settings.look);
+  preview.setWeapon('spear');
+  const p = app.world.plates[0];
+  preview.obj.position.set(p.x, p.y, p.z);
+  scene.add(preview.obj);
+}
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let menuT = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (app.game) {
+    if (!(app.paused && app.game.mode === 'solo')) app.game.update(dt);
+  } else {
+    menuT += dt;
+    const p = app.world.plates[0];
+    // menu camera: slow orbit framing the tribute and the cornucopia
+    const a = Math.atan2(p.z, p.x) + 0.55 + Math.sin(menuT * 0.05) * 0.12;
+    const cx = p.x + Math.cos(a) * 4.2, cz = p.z + Math.sin(a) * 4.2;
+    camera.position.set(cx, p.y + 1.7, cz);
+    camera.lookAt(p.x * 0.55, p.y + 2.2, p.z * 0.55);
+    preview.obj.rotation.y = Math.atan2(cx - p.x, cz - p.z) + Math.sin(menuT * 0.6) * 0.4 - 0.3;
+    preview.update(dt, { speed: 0, grounded: true, pitch: 0 });
+    app.world.setTime(0.36 + Math.sin(menuT * 0.02) * 0.04, preview.obj.position);
+    app.world.update(dt, camera.position);
+    app.world.updateFire(9999, camera.position);
+    window.__wwt = { t: menuT };
+  }
+  renderer.render(scene, camera);
+}
+
+// ---------- panels ----------
+function panel(html, onClose) {
+  $('panelBody').innerHTML = html; $('panel').classList.remove('hidden');
+  $('panelClose').onclick = () => { closePanel(); onClose && onClose(); };
+}
+function closePanel() { $('panel').classList.add('hidden'); }
+
+document.querySelector('.menu-buttons').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  app.audio.init(); app.audio.play('click');
+  ({ solo: startSolo, host: hostLobby, join: joinLobby, custom: customize, settings: settingsPanel, howto: howTo })[b.dataset.act]();
+});
+
+const howToHtml = `<h2>How to Play</h2>
+<p class="muted">24 tributes enter a vast forest arena. Grab gear at the Cornucopia — or run. Survive hunger, thirst, wounds, fire and the other tributes. Last one standing wins.</p>
+<h3>Controls</h3>
+<div class="keys">
+<kbd>W A S D</kbd><span>Move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · <kbd>C</kbd> crouch (stealth)</span>
+<kbd>Mouse</kbd><span>Look around (click the game to capture the mouse)</span>
+<kbd>Left click</kbd><span>Attack · hold to draw a bow, release to fire</span>
+<kbd>Right click</kbd><span>Block with melee weapons · aim with ranged weapons</span>
+<kbd>1–5 / Wheel</kbd><span>Switch weapon</span>
+<kbd>R</kbd><span>Throw your knife, hatchet, spear or trident</span>
+<kbd>E</kbd><span>Pick up · open crates · eat berries · drink & fill canteen · gather stones · take rabbit meat</span>
+<kbd>Q</kbd><span>Quick-heal (bandage → splint → medkit)</span>
+<kbd>F / G</kbd><span>Eat food / drink from canteen</span>
+<kbd>X</kbd><span>Drop weapon · <kbd>Tab</kbd> backpack · <kbd>M</kbd> map · <kbd>Enter</kbd> chat · <kbd>Esc</kbd> pause</span>
+</div>
+<h3>Survival</h3>
+<p class="muted">Hunger and thirst drain constantly (faster when sprinting); at zero they hurt you. Low hunger or thirst shrinks your stamina. Eat and drink above 55 to slowly heal.</p>
+<p class="muted"><b>Injuries:</b> blades cause <b>bleeding</b> (bandage it, or it turns into <b>infection</b>). Blunt hits and long falls can <b>break legs</b> (you limp, can't sprint — use a splint). Head hits cause <b>concussion</b> (blurred vision). Arm wounds slow your attacks. Medicine kits cure almost anything.</p>
+<p class="muted"><b>Food:</b> red and blue berries are safe. <b>Dark purple berries are deadly.</b> Raw rabbit and untreated river water can make you sick — iodine purifies water.</p>
+<p class="muted"><b>Combat:</b> head hits deal extra damage, hits from behind deal 35% more, blocking frontal melee costs stamina. Arrows can be recovered from trees and the ground.</p>
+<h3>The Arena</h3>
+<p class="muted">As time passes the arena pushes tributes together: a <b>ring of fire</b> closes toward the Cornucopia, <b>mutts</b> are released to hunt, a <b>toxic fog</b> rolls through the woods, and a <b>feast</b> lures everyone to the center. Sponsors drop silver parachutes to tributes who impress them.</p>`;
+function howTo() { panel(howToHtml); }
+
+function settingsPanel(onClose) {
+  const s = app.settings;
+  panel(`<h2>Settings</h2>
+  <div class="row"><label>Graphics quality</label><div class="chips" id="qChips">${['Low', 'Medium', 'High'].map((n, i) => `<button class="chip ${s.quality === i ? 'on' : ''}" data-q="${i}">${n}</button>`).join('')}</div></div>
+  <p class="muted" id="qNote" style="font-size:12px;margin:-4px 0 8px;text-align:right">${''}</p>
+  <div class="row"><label>Bot difficulty</label><div class="chips" id="dChips">${['easy', 'normal', 'hard'].map(d => `<button class="chip ${s.difficulty === d ? 'on' : ''}" data-d="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}</div></div>
+  <div class="row"><label>Music volume</label><input type="range" id="sMusic" min="0" max="1" step="0.05" value="${s.music}"></div>
+  <div class="row"><label>Effects volume</label><input type="range" id="sSfx" min="0" max="1" step="0.05" value="${s.sfx}"></div>
+  <div class="row"><label>Mouse sensitivity</label><input type="range" id="sSens" min="0.2" max="3" step="0.05" value="${s.sens}"></div>
+  <div class="row"><label>Field of view</label><input type="range" id="sFov" min="55" max="95" step="1" value="${s.fov}"></div>
+  <div class="row"><label>Invert mouse Y</label><div class="chips"><button class="chip ${s.invertY ? 'on' : ''}" id="sInv">${s.invertY ? 'On' : 'Off'}</button></div></div>`, onClose);
+  $('qChips').onclick = (e) => { const b = e.target.closest('[data-q]'); if (!b) return; s.quality = +b.dataset.q; saveSettings(); [...$('qChips').children].forEach(c => c.classList.toggle('on', c === b)); $('qNote').textContent = s.quality !== Q ? 'Reload the page to apply graphics changes.' : ''; };
+  $('dChips').onclick = (e) => { const b = e.target.closest('[data-d]'); if (!b) return; s.difficulty = b.dataset.d; saveSettings(); [...$('dChips').children].forEach(c => c.classList.toggle('on', c === b)); };
+  $('sMusic').oninput = (e) => { s.music = +e.target.value; app.audio.setVolumes(s.music, s.sfx); saveSettings(); };
+  $('sSfx').oninput = (e) => { s.sfx = +e.target.value; app.audio.setVolumes(s.music, s.sfx); saveSettings(); };
+  $('sSens').oninput = (e) => { s.sens = +e.target.value; saveSettings(); };
+  $('sFov').oninput = (e) => { s.fov = +e.target.value; camera.fov = s.fov; camera.updateProjectionMatrix(); saveSettings(); };
+  $('sInv').onclick = (e) => { s.invertY = !s.invertY; e.target.classList.toggle('on', s.invertY); e.target.textContent = s.invertY ? 'On' : 'Off'; saveSettings(); };
+}
+
+function customize() {
+  const s = app.settings, L = s.look;
+  const sw = (key, list) => `<div class="swatches" data-key="${key}">${list.map(c => `<button class="swatch ${L[key] === c ? 'on' : ''}" style="background:${c}" data-v="${c}" aria-label="${c}"></button>`).join('')}</div>`;
+  panel(`<h2>Customize Tribute</h2>
+  <div class="row"><label>Name</label><input type="text" id="cName" maxlength="16" value="${escAttr(s.name)}"></div>
+  <div class="row"><label>Skin</label>${sw('skin', SKIN_TONES)}</div>
+  <div class="row"><label>Hair color</label>${sw('hair', HAIR_COLORS)}</div>
+  <div class="row"><label>Hair style</label><div class="chips" data-key="style">${HAIR_STYLES.map(h => `<button class="chip ${L.style === h ? 'on' : ''}" data-v="${h}">${h}</button>`).join('')}</div></div>
+  <div class="row"><label>Jacket</label>${sw('shirt', OUTFIT_COLORS)}</div>
+  <div class="row"><label>Trousers</label>${sw('pants', ['#3b3326', '#2a2e33', '#4a3b2a', '#30362b', '#232323', '#4a4038'])}</div>
+  <div class="row"><label>Sleeves</label><div class="chips" data-key="sleeves"><button class="chip ${L.sleeves ? 'on' : ''}" data-v="1">Long</button><button class="chip ${!L.sleeves ? 'on' : ''}" data-v="0">Short</button></div></div>
+  <div class="actions"><button class="btn ghost" id="cRand">Randomize</button><button class="btn" id="cDone">Done</button></div>`);
+  $('panelBody').onclick = (e) => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    const key = b.parentElement.dataset.key; if (!key) return;
+    L[key] = key === 'sleeves' ? b.dataset.v === '1' : b.dataset.v;
+    [...b.parentElement.children].forEach(c => c.classList.toggle('on', c === b));
+    saveSettings(); buildPreview();
+  };
+  $('cName').oninput = (e) => { s.name = e.target.value.trim().slice(0, 16) || 'Tribute'; saveSettings(); };
+  $('cRand').onclick = () => { s.look = randomLook(); saveSettings(); buildPreview(); customize(); };
+  $('cDone').onclick = closePanel;
+}
+function escAttr(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// ---------- matches ----------
+function makeRoster(humans, seed) {
+  const r = rng(seed), roster = humans.map((h, i) => ({ id: 't' + i, name: h.name, look: h.look, owner: h.owner, bot: false }));
+  const names = BOT_NAMES.filter(n => !humans.some(h => h.name === n)).sort(() => r() - 0.5);
+  for (let i = roster.length; i < 24; i++) roster.push({ id: 't' + i, name: names[i % names.length], look: randomLook(r), owner: 'host', bot: true });
+  // shuffle plate order
+  for (let i = roster.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [roster[i], roster[j]] = [roster[j], roster[i]]; }
+  return roster;
+}
+function startGame(opts) {
+  closePanel();
+  $('menu').classList.remove('show');
+  if (preview) preview.obj.visible = false;
+  app.paused = false;
+  app.game = new Game(app, opts);
+}
+function startSolo() {
+  const seed = Math.floor(Math.random() * 1e9);
+  startGame({ mode: 'solo', seed, myId: 't0', difficulty: app.settings.difficulty, roster: makeRoster([{ name: app.settings.name, look: app.settings.look, owner: 'host' }], seed).map(x => x) });
+  // ensure my id is right after shuffle
+}
+app.toMenu = () => {
+  if (app.game) { app.game.destroy(); app.game = null; }
+  if (app.net) { app.net.close(); app.net = null; }
+  $('endScreen').classList.remove('show'); $('pause').classList.remove('show');
+  $('menu').classList.add('show'); preview.obj.visible = true;
+  app.audio.setMode('menu'); app.paused = false;
+};
+app.hostLeft = () => { app.toMenu(); panel(`<h2>Lobby closed</h2><p class="muted">The host left the match.</p>`); };
+
+// ---------- private lobbies ----------
+async function hostLobby() {
+  panel(`<h2>Private Lobby</h2><p class="muted">Creating lobby…</p>`, () => { if (!app.game && app.net) { app.net.close(); app.net = null; } });
+  const net = app.net = new Net();
+  let code;
+  try { code = await net.host(); } catch (e) { panel(`<h2>Private Lobby</h2><p class="err">${e.message}</p>`); app.net = null; return; }
+  const players = [{ peer: 'host', name: app.settings.name, look: app.settings.look }];
+  const render = () => {
+    if (app.game || app.net !== net) return;
+    panel(`<h2>Private Lobby</h2><p class="muted">Share this code with friends. Empty spots are filled with bots.</p>
+      <div class="code">${code}</div>
+      <p class="muted" style="text-align:center;font-size:13px">${players.length} / 24 players · ${24 - players.length} bots</p>
+      <ul class="plist">${players.map(p => `<li>${escAttr(p.name)}<span class="muted">${p.peer === 'host' ? 'host' : 'player'}</span></li>`).join('')}</ul>
+      <div class="row"><label>Bot difficulty</label><div class="chips" id="lDiff">${['easy', 'normal', 'hard'].map(d => `<button class="chip ${app.settings.difficulty === d ? 'on' : ''}" data-d="${d}">${d}</button>`).join('')}</div></div>
+      <div class="actions"><button class="btn ghost" id="copyCode">Copy code</button><button class="btn" id="lStart">Start the Trials</button></div>`, () => { net.close(); app.net = null; });
+    $('lDiff').onclick = (e) => { const b = e.target.closest('[data-d]'); if (!b) return; app.settings.difficulty = b.dataset.d; saveSettings(); render(); };
+    $('copyCode').onclick = () => { navigator.clipboard?.writeText(code).catch(() => { }); $('copyCode').textContent = 'Copied'; };
+    $('lStart').onclick = () => {
+      const seed = Math.floor(Math.random() * 1e9);
+      const roster = makeRoster(players.map(p => ({ name: p.name, look: p.look, owner: p.peer })), seed);
+      for (const p of players) if (p.peer !== 'host') {
+        const mine = roster.find(r => r.owner === p.peer);
+        net.send(p.peer, { type: 'start', roster, seed, difficulty: app.settings.difficulty, myId: mine.id });
+      }
+      net.on('hello', (m, from) => net.send(from, { type: 'reject', reason: 'That match has already started.' }));
+      startGame({ mode: 'host', seed, roster, difficulty: app.settings.difficulty, myId: roster.find(r => r.owner === 'host').id });
+    };
+  };
+  const broadcastLobby = () => net.broadcast({ type: 'lobby', code, players: players.map(p => ({ name: p.name, host: p.peer === 'host' })) });
+  net.on('hello', (m, from) => {
+    if (players.length >= 24) { net.send(from, { type: 'reject', reason: 'Lobby is full.' }); return; }
+    if (!players.some(p => p.peer === from)) players.push({ peer: from, name: String(m.name || 'Tribute').slice(0, 16), look: sanitizeLook(m.look) });
+    broadcastLobby(); render();
+  });
+  net.on('_leave', (m, from) => { const i = players.findIndex(p => p.peer === from); if (i > 0) { players.splice(i, 1); broadcastLobby(); render(); } });
+  render();
+}
+function sanitizeLook(l) {
+  const ok = (v, list) => list.includes(v) ? v : list[0];
+  l = l || {};
+  return { skin: ok(l.skin, SKIN_TONES), hair: ok(l.hair, HAIR_COLORS), shirt: ok(l.shirt, OUTFIT_COLORS), pants: /^#[0-9a-f]{6}$/i.test(l.pants) ? l.pants : '#3b3326', style: ok(l.style, HAIR_STYLES), sleeves: !!l.sleeves };
+}
+function joinLobby() {
+  panel(`<h2>Join Private Lobby</h2><p class="muted">Enter the 5-character code from your host.</p>
+    <div class="row"><input type="text" id="jCode" maxlength="5" placeholder="ABCDE" style="flex:1;text-transform:uppercase;font-size:22px;letter-spacing:.3em;text-align:center"></div>
+    <p class="err" id="jErr"></p>
+    <div class="actions"><button class="btn" id="jGo">Join</button></div>`);
+  const go = async () => {
+    const code = $('jCode').value; $('jErr').textContent = 'Connecting…'; $('jGo').disabled = true;
+    const net = app.net = new Net();
+    try { await net.join(code); } catch (e) { $('jErr').textContent = e.message; $('jGo').disabled = false; app.net = null; return; }
+    net.on('lobby', (m) => {
+      if (app.game) return;
+      panel(`<h2>Lobby ${escAttr(m.code)}</h2><p class="muted">Waiting for the host to start…</p>
+        <ul class="plist">${m.players.map(p => `<li>${escAttr(p.name)}<span class="muted">${p.host ? 'host' : 'player'}</span></li>`).join('')}</ul>
+        <p class="muted" style="font-size:13px">${24 - m.players.length} spots will be filled by bots.</p>`, () => { net.close(); app.net = null; });
+    });
+    net.on('reject', (m) => { net.close(); app.net = null; panel(`<h2>Can't join</h2><p class="err">${escAttr(m.reason)}</p>`); });
+    net.on('start', (m) => startGame({ mode: 'client', seed: m.seed, roster: m.roster, myId: m.myId, difficulty: m.difficulty }));
+    net.on('_hostLeft', () => { if (!app.game) { app.net = null; panel(`<h2>Lobby closed</h2><p class="muted">The host closed the lobby.</p>`); } });
+    net.toHost({ type: 'hello', name: app.settings.name, look: app.settings.look });
+  };
+  $('jGo').onclick = go;
+  $('jCode').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  setTimeout(() => $('jCode').focus(), 50);
+}
+
+// ---------- pause / end ----------
+document.addEventListener('pointerlockchange', () => {
+  const g = app.game;
+  if (!g || document.pointerLockElement) return;
+  if (!g.over && !g.inventoryOpen && !g.chatOpen && g.me.alive && !g.mapOpen) { app.paused = true; $('pauseNote').textContent = g.mode === 'solo' ? 'The arena holds its breath.' : 'The Trials continue while you\'re away.'; $('pause').classList.add('show'); }
+});
+$('resumeBtn').onclick = () => { $('pause').classList.remove('show'); app.paused = false; renderer.domElement.requestPointerLock(); };
+$('pauseSettings').onclick = () => settingsPanel();
+$('pauseHowto').onclick = () => howTo();
+$('quitBtn').onclick = () => app.toMenu();
+$('menuBtn').onclick = () => app.toMenu();
+$('specMenu').onclick = (e) => { e.preventDefault(); app.toMenu(); };
+$('spectateBtn').onclick = () => app.game && app.game.startSpectate();
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && app.paused && app.game) { $('resumeBtn').click(); }
+});
