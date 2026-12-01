@@ -31,19 +31,70 @@ export class AudioEngine {
     try {
       const r = await fetch(base + 'sounds.json', { cache: 'no-cache' }); if (!r.ok) return;
       const man = await r.json();
+      const cache = {};
       for (const [k, v] of Object.entries(man)) {
         if (k.startsWith('_')) continue;
         this.custom[k] = [];
-        for (const f of (Array.isArray(v) ? v : [v])) {
-          try { const ab = await (await fetch(base + f)).arrayBuffer(); this.custom[k].push(await this.ctx.decodeAudioData(ab)); } catch (e) { console.warn('Could not load sound', f); }
+        // entry: "file.mp3" | { file, start, dur, split, maxDur, gain, rate } | [ ...entries ]
+        for (let e of (Array.isArray(v) ? v : [v])) {
+          if (typeof e === 'string') e = { file: e };
+          try {
+            if (!cache[e.file]) cache[e.file] = this.ctx.decodeAudioData(await (await fetch(base + e.file)).arrayBuffer());
+            let buf = await cache[e.file];
+            if (e.start != null || e.dur != null) buf = this.sliceBuf(buf, e.start || 0, e.dur ?? buf.duration);
+            const parts = e.split ? this.splitBuf(buf, e.maxDur || 1.2) : [this.trimBuf(buf)];
+            for (const p of parts) { this.finishBuf(p, e.gain ?? 1); p.rate = e.rate || 1; this.custom[k].push(p); }
+          } catch (err) { console.warn('Could not load sound', e.file, err); }
         }
       }
     } catch (e) { }
   }
+  // --- buffer helpers: slice, trim silence, split into separate events, normalize + fade ---
+  sliceBuf(buf, start, dur) {
+    const sr = buf.sampleRate, s0 = Math.max(0, Math.floor(start * sr)), n = Math.max(1, Math.min(buf.length - s0, Math.floor(dur * sr)));
+    const out = this.ctx.createBuffer(buf.numberOfChannels, n, sr);
+    for (let c = 0; c < buf.numberOfChannels; c++) out.copyToChannel(buf.getChannelData(c).subarray(s0, s0 + n), c);
+    return out;
+  }
+  envelope(buf, win) {
+    const d = buf.getChannelData(0), n = Math.floor(buf.length / win), env = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let j = i * win; j < (i + 1) * win; j++) s += d[j] * d[j]; env[i] = Math.sqrt(s / win); }
+    return env;
+  }
+  trimBuf(buf) {
+    const win = Math.floor(buf.sampleRate * 0.01), env = this.envelope(buf, win), peak = Math.max(...env), thr = peak * 0.06;
+    let a = env.findIndex(v => v > thr), b = env.length - 1; while (b > a && env[b] < thr) b--;
+    if (a < 0) return buf;
+    a = Math.max(0, a - 2); b = Math.min(env.length - 1, b + 8);
+    return this.sliceBuf(buf, a * win / buf.sampleRate, (b - a + 1) * win / buf.sampleRate);
+  }
+  splitBuf(buf, maxDur) {
+    const win = Math.floor(buf.sampleRate * 0.01), env = this.envelope(buf, win), peak = Math.max(...env), thr = peak * 0.12, out = [];
+    let i = 0;
+    while (i < env.length) {
+      if (env[i] > thr) {
+        let j = i, quiet = 0;
+        while (j < env.length && quiet < 12 && (j - i) * 0.01 < maxDur) { quiet = env[j] > thr ? 0 : quiet + 1; j++; }
+        const segPeak = Math.max(...env.subarray(i, j));
+        if ((j - i) * 0.01 > 0.08 && segPeak > peak * 0.3) out.push(this.sliceBuf(buf, Math.max(0, i - 2) * win / buf.sampleRate, (j - i + 6) * win / buf.sampleRate));
+        i = j;
+      } else i++;
+    }
+    return out.length ? out : [this.trimBuf(buf)];
+  }
+  finishBuf(buf, gain) {
+    let peak = 0; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i])); }
+    const k = peak > 0 ? 0.85 / peak * gain : 1, fi = Math.min(buf.length, Math.floor(buf.sampleRate * 0.005)), fo = Math.min(buf.length, Math.floor(buf.sampleRate * 0.06));
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < d.length; i++) { let g = k; if (i < fi) g *= i / fi; if (i > d.length - fo) g *= (d.length - i) / fo; d[i] *= g; }
+    }
+  }
   playCustom(key, sp, vol = 1, rate = 1) {
     const l = this.custom && this.custom[key]; if (!l || !l.length || !sp) return false;
-    const src = this.ctx.createBufferSource(); src.buffer = l[Math.floor(Math.random() * l.length)];
-    src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+    const buf = l[Math.floor(Math.random() * l.length)];
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    src.playbackRate.value = rate * (buf.rate || 1) * (0.96 + Math.random() * 0.08);
     src.connect(this.out({ gain: sp.gain * vol, pan: sp.pan })); src.start(); return true;
   }
   impulse(sec, decay) {

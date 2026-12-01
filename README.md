@@ -37,3 +37,6 @@ Plain ES modules plus [three.js](https://threejs.org) r160 and [PeerJS](https://
 | `js/hud.js` | HUD, minimap, compass, inventory |
 | `js/audio.js` | Procedural music and sound effects |
 | `js/net.js` | Private lobbies over WebRTC |
+
+## Credits
+Real sound recordings (crows, bow, sword swoosh, punch, splash, church bell, fire, dogs, deer) from [BigSoundBank](https://bigsoundbank.com), CC0 public domain.
