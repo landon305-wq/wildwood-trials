@@ -1,14 +1,73 @@
 {
   "_help": "Map a sound name to a file (or list). Entries can be \"file.mp3\" or { file, start, dur, split, maxDur, gain, rate }. Listed sounds replace the built-in ones. See README.md.",
-  "_credits": "Real recordings from BigSoundBank (bigsoundbank.com), CC0 public domain.",
-  "caw": { "file": "src_crows.mp3", "gain": 0.9 },
-  "bow": { "file": "src_archery.mp3", "split": true, "maxDur": 1.0, "gain": 0.8 },
-  "swing": { "file": "src_swoosh.mp3", "gain": 0.55 },
-  "heavySwing": { "file": "src_swoosh.mp3", "gain": 0.7, "rate": 0.78 },
-  "hit": { "file": "src_punch.mp3", "gain": 0.9 },
-  "splash": { "file": "src_splash.mp3", "gain": 0.7 },
-  "bell": { "file": "src_bell.mp3", "start": 0, "dur": 5, "gain": 1 },
-  "ignite": { "file": "src_fire.mp3", "start": 1, "dur": 3, "gain": 0.6 },
-  "bark": { "file": "src_dogs.mp3", "split": true, "maxDur": 0.9, "gain": 0.9, "rate": 0.82 },
-  "deer": { "file": "src_deer.mp3", "split": true, "maxDur": 1.5, "gain": 0.7 }
+  "_credits": "Real recordings from BigSoundBank (bigsoundbank.com), CC0 public domain. scream_1.m4a recorded by the game's author.",
+  "caw": {
+    "file": "src_crows.mp3",
+    "gain": 0.9
+  },
+  "bow": {
+    "file": "src_archery.mp3",
+    "split": true,
+    "maxDur": 1.0,
+    "gain": 0.8
+  },
+  "swing": {
+    "file": "src_swoosh.mp3",
+    "gain": 0.55
+  },
+  "heavySwing": {
+    "file": "src_swoosh.mp3",
+    "gain": 0.7,
+    "rate": 0.78
+  },
+  "hit": {
+    "file": "src_punch.mp3",
+    "gain": 0.9
+  },
+  "splash": {
+    "file": "src_splash.mp3",
+    "gain": 0.7
+  },
+  "bell": {
+    "file": "src_bell.mp3",
+    "start": 0,
+    "dur": 5,
+    "gain": 1
+  },
+  "ignite": {
+    "file": "src_fire.mp3",
+    "start": 1,
+    "dur": 3,
+    "gain": 0.6
+  },
+  "bark": {
+    "file": "src_dogs.mp3",
+    "split": true,
+    "maxDur": 0.9,
+    "gain": 0.9,
+    "rate": 0.82
+  },
+  "deer": {
+    "file": "src_deer.mp3",
+    "split": true,
+    "maxDur": 1.5,
+    "gain": 0.7
+  },
+  "voice_scream": [
+    {
+      "file": "scream_1.m4a",
+      "gain": 1.0,
+      "rate": 1.0
+    },
+    {
+      "file": "scream_1.m4a",
+      "gain": 1.0,
+      "rate": 0.88
+    },
+    {
+      "file": "scream_1.m4a",
+      "gain": 1.0,
+      "rate": 1.12
+    }
+  ]
 }

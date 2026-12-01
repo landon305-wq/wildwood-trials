@@ -323,9 +323,10 @@ export class AudioEngine {
   // countdown end: an eerie wailing siren (two detuned sweeping saws, partly ring-modulated)
   // A loud output path that skips the master compressor (so the cannon can really boom), with a soft limiter against clipping.
   loudBus(level) {
-    const ctx = this.ctx, g = ctx.createGain(), ws = ctx.createWaveShaper();
-    ws.curve = this.shaper(0.35); g.gain.value = level * this.sfxVol;
-    g.connect(ws); ws.connect(ctx.destination); return g;
+    // clean, fast limiter instead of a clipping waveshaper: loud without distortion
+    const ctx = this.ctx, g = ctx.createGain(), lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.25;
+    g.gain.value = level * this.sfxVol; g.connect(lim); lim.connect(ctx.destination); return g;
   }
   // Start of the Trials: an air-raid siren winding up, holding and winding down, over a deep horn blast.
   siren() {
@@ -353,18 +354,18 @@ export class AudioEngine {
     hg.gain.setValueAtTime(0.0001, t); hg.gain.exponentialRampToValueAtTime(0.55, t + 0.15); hg.gain.setValueAtTime(0.55, t + 1.9); hg.gain.exponentialRampToValueAtTime(0.0001, t + 3.2);
     for (const [f, d] of [[73.4, 0], [73.4, 8], [110, -5], [146.8, 4]]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = d; o.connect(hl); o.start(t); o.stop(t + 3.3); }
   }
-  // Cannon: sharp crack, big low boom, sub-bass drop and a long rumbling tail. Bypasses the compressor.
+  // Cannon: sharp crack, punchy mid-range boom and a rolling (not muddy) tail. Uses its own clean limiter.
   cannon() {
     const ctx = this.ctx; if (!ctx) return;
-    if (this.playCustom('cannon', { gain: 1.6, pan: 0 })) return;
-    const t = ctx.currentTime, bus = this.loudBus(2.6);
-    bus.connect(this.verbIn);
-    this.noise(t, 0.12, 'highpass', 600, 1.4, bus);
-    this.noise(t, 4.5, 'lowpass', 130, 2.6, bus, 0.7, 25);
-    this.tone(t, 'sine', 58, 20, 3.0, 2.4, bus);
-    this.tone(t, 'triangle', 110, 32, 0.9, 1.4, bus);
-    this.noise(t + 0.25, 3.5, 'lowpass', 70, 1.2, bus, 0.5);
-    this.tone(t + 0.02, 'sine', 42, 18, 3.5, 2.0, bus); // extra sub-bass weight
+    if (this.playCustom('cannon', { gain: 1.4, pan: 0 })) return;
+    const t = ctx.currentTime, bus = this.loudBus(1.15);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 55; hp.connect(bus);
+    const send = ctx.createGain(); send.gain.value = 0.5; hp.connect(send); send.connect(this.verbIn);
+    this.noise(t, 0.1, 'highpass', 900, 0.9, hp);              // crack
+    this.noise(t, 0.6, 'bandpass', 320, 1.0, hp, 0.8, 140);   // punchy body
+    this.tone(t, 'triangle', 150, 60, 0.45, 0.7, hp);           // thump
+    this.noise(t, 2.6, 'lowpass', 420, 0.55, hp, 0.7, 120);   // rolling echo
+    this.tone(t, 'sine', 75, 45, 1.2, 0.35, hp);                // light low end
   }
   howl(pos) {
     const ctx = this.ctx; if (!ctx) return;
