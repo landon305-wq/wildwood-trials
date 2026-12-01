@@ -18,7 +18,7 @@ HTMLCanvasElement.prototype.requestPointerLock = function (...a) { try { const p
 const BOT_NAMES = ['Rowan', 'Wren', 'Juniper', 'Cass', 'Thorne', 'Briar', 'Lark', 'Hollis', 'Ember', 'Sage', 'Flint', 'Ivy', 'Reed', 'Maren', 'Quill', 'Fenn', 'Tamsin', 'Corin', 'Linnea', 'Bram', 'Isla', 'Dax', 'Nell', 'Orrin', 'Petra', 'Kestrel', 'Soren', 'Ada', 'Bastian', 'Mira', 'Ansel', 'Odette'];
 
 // ---------- settings ----------
-const DEFAULTS = { name: '', look: null, quality: 1, music: 0.6, sfx: 0.8, sens: 1, invertY: false, fov: 72, difficulty: 'normal' };
+const DEFAULTS = { name: '', look: null, quality: 1, music: 0.6, sfx: 0.8, sens: 1, invertY: false, fov: 72, difficulty: 'normal', textHints: false };
 function loadSettings() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('wwt-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; } }
 function saveSettings() { try { localStorage.setItem('wwt-settings', JSON.stringify(app.settings)); } catch (e) { } }
 
@@ -138,12 +138,13 @@ const howToHtml = `<h2>How to Play</h2>
 <p class="muted">24 tributes enter a vast forest arena. Grab gear at the Cornucopia — or run. Survive hunger, thirst, wounds, fire and the other tributes. Last one standing wins.</p>
 <h3>Controls</h3>
 <div class="keys">
-<kbd>W A S D</kbd><span>Move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · <kbd>C</kbd> crouch (stealth)</span>
+<kbd>W A S D</kbd><span>Move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · <kbd>C</kbd> crouch (stealth) · <kbd>Alt</kbd> / mouse side button: dodge roll</span>
 <kbd>Mouse</kbd><span>Look around (click the game to capture the mouse)</span>
-<kbd>Left click</kbd><span>Attack · hold to draw a bow, release to fire</span>
-<kbd>Right click</kbd><span>Block with melee weapons · aim with ranged weapons</span>
+<kbd>Left click</kbd><span>Tap: quick attack (varies each swing). Hold &amp; release: power attack that breaks blocks. Bows: hold to draw</span>
+<kbd>Right click</kbd><span>Block (melee or fists). Block right as a hit lands to <b>parry</b> and stagger the attacker. Aims ranged weapons</span>
+<kbd>V</kbd><span>Grab and throw an enemy to the ground. Goes straight through a block; downed enemies take extra damage</span>
 <kbd>1–5 / Wheel</kbd><span>Switch weapon</span>
-<kbd>R</kbd><span>Throw your knife, hatchet, spear or trident</span>
+<kbd>R</kbd><span>Hold to aim a throw with your knife, hatchet, spear or trident (longer = stronger), release to throw. Click to use them in melee</span>
 <kbd>E</kbd><span>Pick up · open crates · eat berries · drink & fill canteen · gather stones · take rabbit meat</span>
 <kbd>Q</kbd><span>Quick-heal (bandage → splint → medkit)</span>
 <kbd>F / G</kbd><span>Eat food / drink from canteen</span>
@@ -160,7 +161,7 @@ const howToHtml = `<h2>How to Play</h2>
 <p class="muted"><b>Combat:</b> head hits deal extra damage, hits from behind deal 35% more, sleeping targets take 50% more. Blocking frontal melee costs stamina. Arrows can be recovered from trees and the ground.</p>
 <p class="muted"><b>Armor:</b> leather armor, scale mail and iron helmets absorb part of each hit and reduce bleeding, until they break. Scale mail slows you a little.</p>
 <h3>The Arena</h3>
-<p class="muted">All supplies start at the <b>Cornucopia</b>; there are no crates in the woods. The arena won't let you hide forever: <b>stray too far from every other tribute and a herder mutt comes for you</b>, driving you back toward the others. You can fight it, but it's big and it bites hard. Packs of <b>mutts</b> are also released over time, a <b>toxic fog</b> rolls through the woods, and a <b>feast</b> lures everyone to the center. Sponsors drop silver parachutes to tributes who impress them. Listen closely: wounded tributes scream, and everyone nearby can hear it.</p>`;
+<p class="muted">All supplies start at the <b>Cornucopia</b>; there are no crates in the woods. The arena won't let you hide forever: <b>stray too far from every other tribute and from the Cornucopia and a herder mutt comes for you</b>, driving you back toward them. Listen for crows gathering overhead; that's your warning. You can fight it, but it's big and it bites hard. Packs of <b>mutts</b> are also released over time, a <b>toxic fog</b> rolls through the woods, and a <b>feast</b> lures everyone to the center. Sponsors drop silver parachutes to tributes who impress them. Listen closely: wounded tributes scream, and everyone nearby can hear it.</p>`;
 function howTo() { panel(howToHtml); }
 
 function settingsPanel(onClose) {
@@ -173,13 +174,15 @@ function settingsPanel(onClose) {
   <div class="row"><label>Effects volume</label><input type="range" id="sSfx" min="0" max="1" step="0.05" value="${s.sfx}"></div>
   <div class="row"><label>Mouse sensitivity</label><input type="range" id="sSens" min="0.2" max="3" step="0.05" value="${s.sens}"></div>
   <div class="row"><label>Field of view</label><input type="range" id="sFov" min="55" max="95" step="1" value="${s.fov}"></div>
-  <div class="row"><label>Invert mouse Y</label><div class="chips"><button class="chip ${s.invertY ? 'on' : ''}" id="sInv">${s.invertY ? 'On' : 'Off'}</button></div></div>`, onClose);
+  <div class="row"><label>Invert mouse Y</label><div class="chips"><button class="chip ${s.invertY ? 'on' : ''}" id="sInv">${s.invertY ? 'On' : 'Off'}</button></div></div>
+  <div class="row"><label>On-screen messages<br><small class="muted">Off: events are told only through sound</small></label><div class="chips"><button class="chip ${s.textHints ? 'on' : ''}" id="sTxt">${s.textHints ? 'On' : 'Off'}</button></div></div>`, onClose);
   $('qChips').onclick = (e) => { const b = e.target.closest('[data-q]'); if (!b) return; s.quality = +b.dataset.q; saveSettings(); [...$('qChips').children].forEach(c => c.classList.toggle('on', c === b)); $('qNote').textContent = s.quality !== Q ? 'Reload the page to apply graphics changes.' : ''; };
   $('dChips').onclick = (e) => { const b = e.target.closest('[data-d]'); if (!b) return; s.difficulty = b.dataset.d; saveSettings(); [...$('dChips').children].forEach(c => c.classList.toggle('on', c === b)); };
   $('sMusic').oninput = (e) => { s.music = +e.target.value; app.audio.setVolumes(s.music, s.sfx); saveSettings(); };
   $('sSfx').oninput = (e) => { s.sfx = +e.target.value; app.audio.setVolumes(s.music, s.sfx); saveSettings(); };
   $('sSens').oninput = (e) => { s.sens = +e.target.value; saveSettings(); };
   $('sFov').oninput = (e) => { s.fov = +e.target.value; camera.fov = s.fov; camera.updateProjectionMatrix(); saveSettings(); };
+  $('sTxt').onclick = (e) => { s.textHints = !s.textHints; e.target.classList.toggle('on', s.textHints); e.target.textContent = s.textHints ? 'On' : 'Off'; saveSettings(); };
   $('sInv').onclick = (e) => { s.invertY = !s.invertY; e.target.classList.toggle('on', s.invertY); e.target.textContent = s.invertY ? 'On' : 'Off'; saveSettings(); };
 }
 

@@ -277,7 +277,13 @@ export class Humanoid {
         T.shR[0] = -2.6; T.elR[0] = -1.2; T.shL[0] = -1.0; T.chest[1] = -0.3;
       }
     }
-    if (s.block && !s.aiming) { T.shR[0] = -1.25; T.shR[2] = 0.55; T.elR[0] = -1.45; T.shL[0] = -1.0; T.elL[0] = -1.4; T.shL[2] = -0.3; }
+    if (s.block && !s.aiming) {
+      const bw = this.weaponType;
+      if (!bw || bw === 'fists') { T.shR[0] = -1.35; T.shR[2] = 0.25; T.elR[0] = -2.3; T.shL[0] = -1.35; T.shL[2] = -0.25; T.elL[0] = -2.3; T.head[0] += 0.15; }
+      else if (WEAPONS[bw]?.twoHand) { T.shR[0] = -1.3; T.shR[2] = 0.35; T.elR[0] = -1.1; T.elR[1] = -1.4; T.shL[0] = -1.3; T.shL[2] = -0.45; T.elL[0] = -1.2; }
+      else { T.shR[0] = -1.25; T.shR[2] = 0.55; T.elR[0] = -1.45; T.elR[1] = -0.6; T.shL[0] = -1.0; T.elL[0] = -1.4; T.shL[2] = -0.3; }
+      T.spine[0] += 0.12; hipY -= 0.06; T.knL[0] += 0.25; T.knR[0] += 0.25;
+    }
     // channel (bandaging/eating/drinking)
     if (s.channel) { const k = Math.sin(this.t * 8) * 0.15; T.shR[0] = -1.1 + k; T.elR[0] = -1.6; T.shL[0] = -0.9 - k; T.elL[0] = -1.5; T.head[0] = 0.35; }
     // attacks
@@ -340,6 +346,26 @@ export class Humanoid {
     } else if (a === 'reload') {
       T.shR[0] = -0.9; T.elR[0] = -1.6 + Math.sin(p * PI * 2) * 0.4; T.shL[0] = -0.8; T.elL[0] = -0.6; T.head[0] = 0.4;
     }
+    if (a === 'grab') { // lunge with both arms, seize, then twist and throw
+      const sh = kf(p, [[0, -0.6], [0.3, -1.55], [0.55, -1.2], [1, -0.6]]), el = kf(p, [[0, -0.8], [0.3, -0.15], [0.55, -1.5], [1, -0.8]]);
+      T.shR[0] = sh; T.shL[0] = sh; T.elR[0] = el; T.elL[0] = el; T.shR[2] = 0.15; T.shL[2] = -0.15;
+      T.spine[0] += kf(p, [[0, 0], [0.3, 0.4], [0.6, -0.1], [1, 0]]); T.spine[1] = kf(p, [[0, 0], [0.45, 0], [0.7, 0.8], [1, 0]]);
+      hipY -= kf(p, [[0, 0], [0.3, 0.12], [1, 0]]); T.thL[0] -= kf(p, [[0, 0], [0.3, 0.6], [1, 0]]); T.knL[0] += kf(p, [[0, 0], [0.3, 0.5], [1, 0]]);
+    }
+    if (s.charge > 0 && !a) { // winding up a power attack
+      const k = Math.min(1, s.charge), tr = Math.sin(this.t * 38) * 0.03 * k;
+      T.shR[0] = -1.0 - 1.9 * k + tr; T.shR[2] = -0.25; T.elR[0] = -0.8 - 0.9 * k; T.spine[0] += -0.15 * k; T.spine[1] = 0.4 * k; T.chest[1] = 0.2 * k;
+      hipY -= 0.08 * k; T.knL[0] += 0.3 * k; T.knR[0] += 0.3 * k;
+      if (twoH) follow(); else { T.shL[0] = -0.9; T.elL[0] = -1.2; }
+    }
+    if (s.throwAim && !a) { // weapon raised overhead, off-hand pointing at the target
+      T.shR[0] = -2.55; T.shR[2] = -0.35; T.elR[0] = -1.0; T.elR[1] = 0.9; T.shL[0] = -1.45; T.shL[2] = 0.1; T.elL[0] = -0.2;
+      T.chest[1] = -0.45; T.spine[1] = -0.3; T.spine[0] -= 0.1;
+    }
+    if (s.knock) { T.shL[2] = 1.0; T.shR[2] = -1.0; T.elL[0] = -0.4; T.elR[0] = -0.5; T.thL[0] = -0.35; T.knL[0] = 0.6; T.thR[0] = -0.1; T.knR[0] = 0.2; T.head[0] = -0.25; }
+    const roll = s.roll ?? -1;
+    if (roll >= 0 && roll < 1 && !s.dead) { hipY = 0.55; T.thL[0] = -1.9; T.thR[0] = -1.9; T.knL[0] = 2.3; T.knR[0] = 2.3; T.shL[0] = -1.1; T.shR[0] = -1.1; T.elL[0] = -1.9; T.elR[0] = -1.9; T.spine[0] = 0.7; T.head[0] = 0.5; }
+    if (s.flinch > 0 && !s.knock) { T.spine[0] -= 0.3; T.head[0] -= 0.35; T.shL[0] -= 0.4; T.shR[0] -= 0.3; T.chest[1] += 0.15; }
     // climbing a trunk / perched on a branch / sleeping
     if (s.climb) {
       const k = Math.sin(this.t * 6) * (s.climbMove ? 1 : 0.15);
@@ -356,13 +382,16 @@ export class Humanoid {
     const r = 1 - Math.exp(-dt * (a ? 22 : 13));
     for (const n in T) { const c = this.cur[n], t = T[n]; c[0] += (t[0] - c[0]) * r; c[1] += (t[1] - c[1]) * r; c[2] += (t[2] - c[2]) * r; b[n].rotation.set(c[0], c[1], c[2]); }
     b.hips.position.y += (hipY - b.hips.position.y) * r;
+    if (roll >= 0 && roll < 1 && !s.dead) { const e = roll * roll * (3 - 2 * roll); b.hips.rotation.x = PI * 2 * e; b.hips.position.y = 0.55 + Math.sin(roll * PI) * 0.15; }
     if (s.dead) {
       const d = clamp((s.deadT || 0) / 0.7, 0, 1), e = d * d;
       b.root.rotation.x = -PI / 2 * e; b.root.position.y = 0.1 * e;
       b.shL.rotation.z = 1.2 * e; b.shR.rotation.z = -1.2 * e; b.thL.rotation.x = -0.2; b.knL.rotation.x = 0.3;
+    } else if (s.knock) {
+      b.root.rotation.x += (-PI / 2 * 0.92 - b.root.rotation.x) * Math.min(1, dt * 12); b.root.rotation.z *= 0.8; b.root.position.y = 0.12;
     } else if (s.sleep && !s.perch) {
       b.root.rotation.x = 0; b.root.rotation.z += (Math.PI / 2 - b.root.rotation.z) * Math.min(1, dt * 4); b.root.position.y = 0.17; b.root.position.x = 0.0;
-    } else { b.root.rotation.x = 0; b.root.rotation.z *= 0.8; b.root.position.y = 0; }
+    } else { b.root.rotation.x *= 1 - Math.min(1, dt * 7); b.root.rotation.z *= 0.8; b.root.position.y *= 0.85; }
     // weapon swing alignment for one-handed bows held in left hand
     if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); for (const m of this.mats) m.emissive.setRGB(this.flash * 0.6, 0, 0); }
   }

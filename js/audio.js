@@ -272,8 +272,9 @@ export class AudioEngine {
   }
   play(name, pos = null, vol = 1) {
     const ctx = this.ctx; if (!ctx) return;
-    const sp = this.spatial(pos, name === 'cannon' || name === 'gong' || name === 'thud' ? 1e9 : name === 'bow' ? 80 : 55); if (!sp) return;
-    if (name === 'cannon' || name === 'gong' || name === 'thud') { sp.gain = 1; sp.pan = 0; }
+    const global = ['cannon', 'gong', 'thud', 'bell'].includes(name);
+    const sp = this.spatial(pos, global ? 1e9 : { bow: 80, bark: 110, caw: 90, howl: 200, growl: 60 }[name] || 55); if (!sp) return;
+    if (global) { sp.gain = 1; sp.pan = 0; }
     sp.gain *= vol;
     const o = this.out(sp), t = ctx.currentTime;
     switch (name) {
@@ -304,6 +305,13 @@ export class AudioEngine {
       case 'bandage': this.noise(t, 0.5, 'bandpass', 3000, 0.15, o, 0.5); break;
       case 'crate': this.tone(t, 'triangle', 140, 90, 0.2, 0.3, o); this.noise(t, 0.2, 'lowpass', 700, 0.4, o); break;
       case 'break': this.noise(t, 0.12, 'highpass', 1500, 0.6, o); this.tone(t, 'square', 300, 120, 0.12, 0.2, o); break;
+      case 'bark': for (let i = 0; i < 2; i++) { const s = t + i * (0.2 + Math.random() * 0.08); this.tone(s, 'sawtooth', 300, 150, 0.13, 0.4, o); this.noise(s, 0.12, 'bandpass', 750, 0.45, o, 2.5); } o.connect(this.verbIn); break;
+      case 'caw': for (let i = 0; i < 3; i++) { const s = t + i * (0.32 + Math.random() * 0.1); this.tone(s, 'sawtooth', 900, 560, 0.24, 0.22, o); this.noise(s, 0.22, 'bandpass', 1500, 0.3, o, 3, 1100); } o.connect(this.verbIn); break;
+      case 'roll': this.noise(t, 0.4, 'bandpass', 350, 0.35, o, 1, 900); this.tone(t + 0.25, 'sine', 120, 60, 0.12, 0.3, o); break;
+      case 'grab': this.tone(t, 'sine', 140, 55, 0.25, 0.7, o); this.noise(t, 0.18, 'lowpass', 600, 0.6, o); this.noise(t + 0.3, 0.2, 'lowpass', 300, 0.7, o); break;
+      case 'parry': for (const [f, v] of [[1350, .35], [1980, .25], [2760, .18], [3900, .1]]) this.tone(t, 'sine', f, f * 0.98, 0.7, v, o); this.noise(t, 0.04, 'highpass', 4000, 0.6, o); o.connect(this.verbIn); break;
+      case 'bell': for (let i = 0; i < 3; i++) for (const [f, v] of [[392, .3], [784, .18], [1176, .1], [1568, .06]]) this.tone(t + i * 1.1, 'sine', f, f, 2.6, v, o, 0.005); o.connect(this.verbIn); break;
+      case 'hiss': this.noise(t, 3.5, 'highpass', 2500, 0.25, o, 0.5); break;
       case 'armor': this.tone(t, 'square', 420, 300, 0.08, 0.15, o); this.noise(t, 0.08, 'bandpass', 2500, 0.3, o, 2); break;
       case 'climb': this.noise(t, 0.12, 'bandpass', 900, 0.15, o, 1.2); break;
       case 'ignite': this.noise(t, 0.6, 'bandpass', 600, 0.3, o, 0.8, 2000); break;

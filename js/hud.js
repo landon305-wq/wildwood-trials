@@ -45,11 +45,13 @@ export class Hud {
     this.el.hud.classList.remove('hidden');
     this.el.feed.innerHTML = ''; this.el.chat.innerHTML = '';
   }
-  announce(a, b = '', dur = 4.5) {
+  announce(a, b = '', dur = 4.5, force = false) {
+    if (!force && !this.g.settings.textHints) return; // in-match info is conveyed by sound unless text hints are on
     this.el.ann.textContent = a; this.el.ann.classList.add('show'); this.annT = dur;
     this.el.sub.textContent = b; this.el.sub.classList.toggle('show', !!b); this.subT = dur;
   }
   feed(html) {
+    if (!this.g.settings.textHints) return;
     const d = document.createElement('div'); d.innerHTML = html; this.el.feed.prepend(d);
     while (this.el.feed.children.length > 6) this.el.feed.lastChild.remove();
     setTimeout(() => d.remove(), 9000);
@@ -133,7 +135,7 @@ export class Hud {
     if (p) { const o = typeof p === 'string' ? { k: 'E', text: p } : p; this.el.prompt.style.display = 'block'; this.el.prompt.innerHTML = `<kbd>${o.k}</kbd>${o.text}`; } else this.el.prompt.style.display = 'none';
     // isolation (the woods send a herder after tributes who stray too far from everyone)
     let zt = '';
-    if (g.time > 0 && me.alive) {
+    if (g.time > 0 && me.alive && g.settings.textHints) {
       const lim = g.isoLimit(), dN = me.dN || 0;
       zt = dN > lim ? `⚠ Too far from others (${Math.round(dN)}m). Move within ${Math.round(lim)}m` : `Nearest tribute ~${Math.round(dN / 10) * 10}m · limit ${Math.round(lim)}m`;
       if (me.herder) zt = '🐺 A herder hunts you. Run toward the others!';

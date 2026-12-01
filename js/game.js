@@ -18,7 +18,7 @@ const DAY_LEN = 540, START_TOD = 0.3;
 export const isoLimit = (time, alive) => Math.max(60, 230 - Math.max(0, time) * 0.13 - (24 - alive) * 2.5);
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
-const ANIMS = ['slash', 'heavy', 'thrust', 'stab', 'punch', 'throw', 'reload', 'slashSide', 'slashUp', 'overhead', 'heavySide', 'thrustHigh', 'stabLow', 'hook'];
+const ANIMS = ['slash', 'heavy', 'thrust', 'stab', 'punch', 'throw', 'reload', 'slashSide', 'slashUp', 'overhead', 'heavySide', 'thrustHigh', 'stabLow', 'hook', 'grab'];
 const HEAVY_ANIMS = new Set(['heavy', 'heavySide', 'overhead']), WIDE_ANIMS = new Set(['slashSide', 'heavySide', 'hook']);
 const BEASTS = ['wolf', 'herder'];
 
@@ -34,6 +34,7 @@ class Tribute {
     this.grounded = true; this.swim = false; this.loaded = false; this.stamUse = 0; this.bleedT = 0; this.deadT = 0; this.channel = null;
     this.sleeping = false; this.climb = null; this.isoT = 0; this.isoWarned = false; this.herder = null; this.herderCd = 0; this.dN = 0;
     this.screamT = 0; this.breathT = 0; this.painT = 0; this.fireId = null;
+    this.charge = 0; this.queueT = 0; this.rollT = 0; this.rollDir = { x: 0, z: 1 }; this.knockT = 0; this.getUpT = 0; this.flinchT = 0; this.blockStart = 0; this.throwAimT = 0; this.cawT = 0;
     let h = 0; for (const c of d.id + d.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     const fem = (h >> 3) % 2 === 0, vr = (h % 1000) / 1000;
     this.f0 = fem ? 188 + vr * 45 : 98 + vr * 38;
@@ -57,7 +58,7 @@ export class Game {
     this.tributes = []; this.tmap = new Map(); this.items = new Map(); this.projs = []; this.mutts = new Map(); this.animals = [];
     this.paras = []; this.fog = null; this.fogSprites = []; this.itemSeq = 0; this.muttSeq = 0; this.fallenToday = []; this.lastNight = 0;
     this.fires = new Map(); this.fireSeq = 0;
-    this.camYaw = 0; this.camPitch = -0.15; this.camDist = 3.6; this.shake = 0; this.keys = {}; this.mouse = { l: false, r: false }; this.pressed = {};
+    this.camYaw = 0; this.camPitch = -0.15; this.camDist = 3.6; this.shake = 0; this.keys = {}; this.mouse = { l: false, r: false }; this.pressed = {}; this.released = {};
     this.inventoryOpen = false; this.mapOpen = false; this.chatOpen = false; this.spectating = null; this.over = false; this.netT = 0; this.evDone = {};
     this.interactPrompt = null; this.interactAction = null; this.sponsorT = 150;
     this.group = new THREE.Group(); this.scene.add(this.group);
@@ -109,9 +110,9 @@ export class Game {
       if (!this.keys[e.code]) this.pressed[e.code] = true;
       this.keys[e.code] = true;
       if (e.code.startsWith('Digit')) { const n = +e.code.slice(5) - 1; if (n >= 0 && n < this.me.inv.w.length && !this.me.action) { this.me.inv.sel = n; this.me.draw = 0; } }
-      if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
+      if (['Space', 'Tab', 'AltLeft', 'AltRight'].includes(e.code)) e.preventDefault();
     };
-    this.onKeyUp = (e) => { this.keys[e.code] = false; };
+    this.onKeyUp = (e) => { this.keys[e.code] = false; this.released[e.code] = true; };
     this.onMouseMove = (e) => {
       if (document.pointerLockElement !== cv) return;
       const s = this.settings.sens * 0.0022 * (this.me.inj.conc > 0 ? 0.6 : 1) * (this.mouse.r ? 0.65 : 1);
@@ -124,8 +125,9 @@ export class Game {
       if (this.spectating && e.button === 0) { this.nextSpectate(); return; }
       if (e.button === 0) { this.mouse.l = true; this.pressed.M0 = true; }
       if (e.button === 2) this.mouse.r = true;
+      if (e.button === 3 || e.button === 4) { this.pressed.Dodge = true; e.preventDefault(); }
     };
-    this.onMouseUp = (e) => { if (e.button === 0) this.mouse.l = false; if (e.button === 2) this.mouse.r = false; };
+    this.onMouseUp = (e) => { if (e.button === 0) { this.mouse.l = false; this.released.M0 = true; } if (e.button === 2) this.mouse.r = false; };
     this.onWheel = (e) => { if (this.inventoryOpen || this.me.action) return; const n = this.me.inv.w.length; this.me.inv.sel = (this.me.inv.sel + (e.deltaY > 0 ? 1 : -1) + n) % n; this.me.draw = 0; };
     this.onCtx = (e) => e.preventDefault();
     this.onLock = () => { const locked = document.pointerLockElement === cv; document.getElementById('clickToPlay').classList.toggle('hidden', locked || this.over || this.inventoryOpen || this.chatOpen); if (!locked) { this.mouse.l = this.mouse.r = false; this.keys = {}; } };
@@ -150,9 +152,9 @@ export class Game {
   }
   playerControl(dt) {
     const t = this.me, k = this.keys, c = blankCtrl();
-    if (!t.alive || this.inventoryOpen || this.chatOpen || this.app.paused) { this.pressed = {}; c.aimPoint = this.aimPoint(); return c; }
+    if (!t.alive || this.inventoryOpen || this.chatOpen || this.app.paused) { this.pressed = {}; this.released = {}; c.aimPoint = this.aimPoint(); return c; }
     if (this.pressed.KeyZ) this.toggleSleep(t);
-    if (t.sleeping) { this.pressed = {}; return c; }
+    if (t.sleeping) { this.pressed = {}; this.released = {}; return c; }
     const f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw), rx = -fz, rz = fx;
     let mx = fx * f + rx * s, mz = fz * f + rz * s; const l = Math.hypot(mx, mz); if (l > 0) { mx /= l; mz /= l; }
@@ -161,13 +163,14 @@ export class Game {
     c.jump = !!this.pressed.Space;
     if (this.pressed.KeyC) this.crouchToggle = !this.crouchToggle;
     if (c.sprint || c.jump) this.crouchToggle = false;
-    c.crouch = this.crouchToggle || !!k.ControlLeft;
-    c.attack = this.mouse.l; c.attackPressed = !!this.pressed.M0;
+    c.crouch = this.crouchToggle;
+    c.attack = this.mouse.l; c.attackPressed = !!this.pressed.M0; c.attackReleased = !!this.released.M0;
+    c.dodge = !!(this.pressed.AltLeft || this.pressed.Dodge); c.grab = !!this.pressed.KeyV;
     const w = t.wdef;
     c.block = this.mouse.r && w.kind === 'melee';
     c.aim = this.mouse.r && w.kind !== 'melee';
-    c.throwPressed = !!this.pressed.KeyR;
-    if (c.attack || c.aim || c.block || t.action || t.draw > 0 || t.perched) c.faceYaw = this.camYaw;
+    c.throwAim = !!(k.KeyR || this.pressed.KeyR);
+    if (c.attack || c.aim || c.block || c.throwAim || c.grab || t.action || t.draw > 0 || t.perched) c.faceYaw = this.camYaw;
     c.aimPoint = this.aimPoint();
     if (this.pressed.KeyT) this.tryClimb(t);
     if (this.pressed.KeyE && this.interactAction) this.interactAction();
@@ -176,7 +179,7 @@ export class Game {
     if (this.pressed.KeyG) this.useItem(t, 'canteen');
     if (this.pressed.KeyB) this.useItem(t, 'campfire');
     if (this.pressed.KeyX && t.inv.sel > 0) this.dropWeapon(t, t.inv.sel);
-    this.pressed = {};
+    this.pressed = {}; this.released = {};
     return c;
   }
   aimPoint() {
@@ -256,6 +259,9 @@ export class Game {
     this.survival(t, dt); if (!t.alive) return;
     if (t.channel) { t.channel.t += dt; if (t.channel.t >= t.channel.dur) this.finishChannel(t); }
     if (t.sleeping) { t.vel.set(0, t.climb ? 0 : t.vel.y, 0); c = blankCtrl(); }
+    if (t.knockT > 0) { t.knockT -= dt; c = blankCtrl(); if (t.knockT <= 0) t.getUpT = 0.5; }
+    else if (t.getUpT > 0) { t.getUpT -= dt; c = blankCtrl(); }
+    if (t.flinchT > 0) t.flinchT -= dt;
     const cd = this.phase === 'countdown';
     // --- climbing ---
     if (t.climb) {
@@ -301,6 +307,12 @@ export class Game {
     const acc = t.grounded || t.swim ? 14 : 2.5, k = Math.min(1, acc * dt);
     t.vel.x += (c.mx * speed - t.vel.x) * k; t.vel.z += (c.mz * speed - t.vel.z) * k;
     t.sprint = canSprint;
+    if (c.dodge && t.rollT <= 0 && t.grounded && !t.swim && !t.action && t.stam >= 18 && !cd && !t.inj.leg && !t.channel) {
+      let dx = c.mx, dz = c.mz; if (Math.hypot(dx, dz) < 0.1) { dx = -Math.sin(t.yaw); dz = -Math.cos(t.yaw); }
+      t.rollT = 0.55; t.rollDir = { x: dx, z: dz }; t.stam -= 18; t.stamUse = 0.8; t.block = false; t.charge = 0; t.draw = 0; t.throwAimT = 0;
+      this.audio.play('roll', t.pos);
+    }
+    if (t.rollT > 0) { t.rollT -= dt; const rs = 7.4 * Math.min(1, t.rollT / 0.2 + 0.35); t.vel.x = t.rollDir.x * rs; t.vel.z = t.rollDir.z * rs; }
     if (canSprint) { t.stam -= 13 * dt; t.stamUse = 0.8; }
     if (c.jump && t.grounded && !t.swim && t.stam > 10 && !cd && !t.inj.leg) { t.vel.y = 7.2; t.grounded = false; t.stam -= 10; t.stamUse = 0.8; }
     if (t.swim) { t.vel.y = (-1.25 - t.pos.y) * 4; t.grounded = false; if (!t.wasSwim) this.audio.play('splash', t.pos); }
@@ -315,12 +327,13 @@ export class Game {
         t.pos.y = gy; t.vel.y = 0; t.grounded = true;
       } else if (t.pos.y > gy + 0.35) t.grounded = false;
     }
-    if (c.faceYaw != null) t.yaw += angDiff(t.yaw, c.faceYaw) * Math.min(1, dt * 20);
+    if (t.rollT > 0) t.yaw += angDiff(t.yaw, Math.atan2(t.rollDir.x, t.rollDir.z)) * Math.min(1, dt * 20);
+    else if (c.faceYaw != null) t.yaw += angDiff(t.yaw, c.faceYaw) * Math.min(1, dt * 20);
     else if (moving) t.yaw += angDiff(t.yaw, Math.atan2(c.mx, c.mz)) * Math.min(1, dt * 10);
     t.pitch = c.aimPoint ? Math.atan2(c.aimPoint.y - (t.pos.y + 1.5), Math.hypot(c.aimPoint.x - t.pos.x, c.aimPoint.z - t.pos.z)) : 0;
     this.staminaTick(t, dt);
     t.cd -= dt;
-    if (t.swim || t.channel || cd || t.sleeping) { t.draw = 0; t.block = false; t.aiming = false; if (t.action && t.action.t < 1) this.advanceAction(t, dt); return; }
+    if (t.swim || t.channel || cd || t.sleeping || t.rollT > 0 || t.knockT > 0 || t.getUpT > 0) { t.draw = 0; t.block = false; t.aiming = false; t.charge = 0; t.throwAimT = 0; if (t.action && t.action.t < 1) this.advanceAction(t, dt); return; }
     this.combat(t, c, dt);
     t.stepAcc += Math.hypot(t.vel.x, t.vel.z) * dt;
     if (t.stepAcc > (t.sprint ? 2.2 : 1.7) && t.grounded) { t.stepAcc = 0; this.audio.play('step', t.pos, t.crouch ? 0.3 : t === this.me ? 0.6 : 1); }
@@ -397,25 +410,29 @@ export class Game {
   combat(t, c, dt) {
     const w = t.wdef, wt = t.weapon.t;
     if (t.action) this.advanceAction(t, dt);
-    t.block = !!(c.block && w.kind === 'melee' && !t.action && t.stam > 5);
+    const wasBlock = t.block;
+    t.block = !!(c.block && w.kind === 'melee' && !t.action && t.stam > 5 && !(t.charge > 0));
+    if (t.block && !wasBlock) t.blockStart = this.time;
     if (t.block) t.stamUse = 0.4;
-    t.aiming = !!(c.aim || t.draw > 0 || (w.kind === 'thrown' && t.action));
+    t.aiming = !!(c.aim || t.draw > 0 || (w.kind === 'thrown' && t.action) || t.throwAimT > 0.1);
+    if (c.grab && !t.action && t.cd <= 0 && t.stam >= 15) { t.action = { anim: 'grab', t: 0, dur: 0.6, hitAt: 0.32, fired: false, kind: 'grab' }; t.cd = 0.85; t.stam -= 15; t.stamUse = 1; t.charge = 0; t.draw = 0; t.block = false; this.audio.voice('grunt', t.pos, t.f0); }
     if (w.kind === 'melee') {
-      if (c.attackPressed && !t.action && t.cd <= 0 && t.stam >= w.stam * 0.4) {
-        const list = w.anims || [w.anim];
-        let anim = list[Math.floor(Math.random() * list.length)];
-        if (anim === t.lastAnim && list.length > 1) anim = list[(list.indexOf(anim) + 1) % list.length];
-        t.lastAnim = anim;
-        const heavy = HEAVY_ANIMS.has(anim);
-        const dur = w.cd * (t.inj.arm ? 1.25 : 1) * (t.stam < 20 ? 1.3 : 1) * (anim === 'overhead' ? 1.1 : 1);
-        t.action = { anim, t: 0, dur, hitAt: heavy ? 0.54 : 0.48, fired: false, kind: 'melee' };
-        t.cd = dur; t.stam -= w.stam; t.stamUse = 1;
-        this.audio.play(heavy ? 'heavySwing' : 'swing', t.pos, 0.8);
-        if (Math.random() < 0.45) this.audio.voice('grunt', t.pos, t.f0);
+      if (c.instant) { if (c.power) this.startMelee(t, w, true); else if (c.attackPressed) this.startMelee(t, w, false); }
+      else {
+        // tap = quick attack (several variations), hold = power attack that breaks guards
+        if (c.attack && !t.action && t.cd <= 0 && !t.block) { t.charge = Math.min(1.2, t.charge + dt); if (t.charge > 0.3) t.stamUse = 0.5; }
+        if (c.attackReleased || (!c.attack && t.charge > 0)) {
+          const power = t.charge >= 0.6;
+          if (!t.action && t.cd <= 0) this.startMelee(t, w, power); else t.queueT = 0.35;
+          t.charge = 0;
+        }
+        if (t.queueT > 0) { t.queueT -= dt; if (!t.action && t.cd <= 0) { t.queueT = 0; this.startMelee(t, w, false); } }
       }
-      if (c.throwPressed && w.throwable && !t.action && t.cd <= 0 && t.stam > 8) {
-        t.action = { anim: 'throw', t: 0, dur: 0.6, hitAt: 0.5, fired: false, kind: 'throwWeapon', wt, aimPoint: c.aimPoint };
-        t.cd = 0.7; t.stam -= 10; t.stamUse = 1; this.audio.voice('grunt', t.pos, t.f0);
+      if (w.throwable) {
+        // hold R to aim a throw (longer hold = stronger), release to throw. Bots use throwPressed.
+        if (c.throwPressed && !t.action && t.cd <= 0 && t.stam > 8) this.startThrow(t, wt, c.aimPoint, 1);
+        if (c.throwAim && !t.action) { t.throwAimT += dt; t.aiming = true; t.charge = 0; }
+        else if (t.throwAimT > 0) { if (!t.action && t.cd <= 0 && t.stam > 8) this.startThrow(t, wt, c.aimPoint, clamp(t.throwAimT / 0.7, 0.45, 1)); t.throwAimT = 0; }
       }
     } else if (w.kind === 'bow') {
       const ammo = t.inv.ammo[w.ammo];
@@ -442,12 +459,13 @@ export class Game {
     if (!a.fired && a.t >= a.hitAt) {
       a.fired = true;
       if (a.kind === 'melee') this.meleeHit(t);
+      else if (a.kind === 'grab') this.grabHit(t);
       else if (a.kind === 'reload') { if (t.inv.ammo.arrow > 0) { t.inv.ammo.arrow--; t.loaded = true; this.audio.play('click', t.pos); } }
       else if (a.kind === 'throwStack') {
         const w = t.weapon; if (w.t === a.wt && w.n > 0) { this.fire(t, a.wt, 1, a.aimPoint); this.audio.play('throw', t.pos); w.n--; if (w.n <= 0) this.removeWeapon(t, t.inv.sel); }
       } else if (a.kind === 'throwWeapon') {
         const idx = t.inv.w.findIndex(x => x.t === a.wt);
-        if (idx > 0) { this.removeWeapon(t, idx); this.fire(t, a.wt, 1, a.aimPoint, true); this.audio.play('throw', t.pos); }
+        if (idx > 0) { this.removeWeapon(t, idx); this.fire(t, a.wt, a.power || 1, a.aimPoint, true); this.audio.play('throw', t.pos); }
       }
     }
     if (a.t >= 1) t.action = null;
@@ -465,6 +483,38 @@ export class Game {
       if (this.isHost) this.hostPickup(t, i.id);
       else if (!i.req || this.time - i.req > 1) { i.req = this.time; this.net?.toHost({ type: 'pick', id: i.id }); }
     }
+  }
+  startMelee(t, w, power) {
+    if (t.action || t.cd > 0 || t.stam < w.stam * 0.4) return;
+    const list = w.anims || [w.anim];
+    let anim;
+    if (power) anim = list.includes('thrust') && !list.includes('slash') ? 'thrustHigh' : w.anim === 'heavy' ? 'heavy' : t.weapon.t === 'fists' ? 'hook' : 'overhead';
+    else { anim = list[Math.floor(Math.random() * list.length)]; if (anim === t.lastAnim && list.length > 1) anim = list[(list.indexOf(anim) + 1) % list.length]; }
+    t.lastAnim = anim;
+    const heavy = power || HEAVY_ANIMS.has(anim);
+    const dur = w.cd * (t.inj.arm ? 1.25 : 1) * (t.stam < 20 ? 1.3 : 1) * (anim === 'overhead' ? 1.1 : 1) * (power ? 1.2 : 1);
+    t.action = { anim, t: 0, dur, hitAt: heavy ? 0.54 : 0.48, fired: false, kind: 'melee', power };
+    t.cd = dur; t.stam -= w.stam * (power ? 1.8 : 1); t.stamUse = 1;
+    this.audio.play(heavy ? 'heavySwing' : 'swing', t.pos, 0.8);
+    if (power || Math.random() < 0.4) this.audio.voice('grunt', t.pos, t.f0);
+  }
+  startThrow(t, wt, aimPoint, power) {
+    t.action = { anim: 'throw', t: 0, dur: 0.5, hitAt: 0.42, fired: false, kind: 'throwWeapon', wt, aimPoint, power };
+    t.cd = 0.6; t.stam -= 10; t.stamUse = 1; t.throwAimT = 0; this.audio.voice('grunt', t.pos, t.f0);
+  }
+  grabHit(t) {
+    const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw); let best = null, bd = 1.8;
+    for (const o of this.tributes) {
+      if (o === t || !o.alive || o.climb) continue;
+      const dx = o.pos.x - t.pos.x, dz = o.pos.z - t.pos.z, d = Math.hypot(dx, dz);
+      if (d > bd || Math.abs(o.pos.y - t.pos.y) > 1.2) continue;
+      if (d > 0.5 && (dx * fx + dz * fz) / d < 0.4) continue;
+      bd = d; best = o;
+    }
+    if (!best) return;
+    const dx = (best.pos.x - t.pos.x) / (bd || 1), dz = (best.pos.z - t.pos.z) / (bd || 1);
+    this.dealDamage(best, { amt: 6, from: t.id, loc: 'torso', melee: true, grab: true, knock: 1.7, cause: 'was thrown down and finished off', dir: { x: dx * 1.8, z: dz * 1.8 } }, t);
+    this.audio.play('grab', best.pos);
   }
   removeWeapon(t, idx) { t.inv.w.splice(idx, 1); if (t.inv.sel >= t.inv.w.length || t.inv.sel === idx) t.inv.sel = 0; t.draw = 0; }
   meleeHit(t) {
@@ -489,9 +539,11 @@ export class Game {
       let amt = w.dmg * (t.inj.arm ? 0.75 : 1) * (t.stam < 15 ? 0.75 : 1) * (0.9 + Math.random() * 0.2);
       if (h.o.yaw !== undefined && !h.o.isMutt) { const ofx = Math.sin(h.o.yaw), ofz = Math.cos(h.o.yaw); if (ofx * h.dx + ofz * h.dz > 0.4) amt *= 1.35; }
       if (h.o.sleeping) amt *= 1.5;
+      if (h.o.knockT > 0) amt *= 1.3;
+      const power = !!(t.action && t.action.power); if (power) amt *= 1.6;
       if (anim === 'overhead') amt *= 1.12; else if (WIDE_ANIMS.has(anim)) amt *= 0.92;
       if (t.weapon.t === 'arrow' && Math.random() < 0.25) { t.inv.ammo.arrow = Math.max(0, t.inv.ammo.arrow - 1); if (t === this.me) this.hud.announce('', 'Your arrow snapped!', 1.2); this.audio.play('break', t.pos, 0.5); }
-      this.dealDamage(h.o, { amt, from: t.id, loc, bleed: w.bleed, blunt: w.blunt || 0, cause: w.name, dir: { x: h.dx, z: h.dz }, melee: true }, t);
+      this.dealDamage(h.o, { amt, from: t.id, loc, bleed: w.bleed, blunt: (w.blunt || 0) + (power ? 0.15 : 0), cause: w.name, dir: { x: h.dx * (power ? 1.6 : 1), z: h.dz * (power ? 1.6 : 1) }, melee: true, guardBreak: power }, t);
       this.audio.play(w.bleed > 0.2 ? 'slashHit' : 'hit', h.o.pos);
     }
   }
@@ -502,7 +554,7 @@ export class Game {
     const dir = new THREE.Vector3().subVectors(target, start).normalize();
     const spread = (w.spread || 0.012) * (t.inj.arm ? 2.5 : 1) * (1 + (1 - power) * 2) + (t.inj.conc > 0 ? 0.02 : 0) + (t.sprint ? 0.03 : 0) + (thrownWeapon ? 0.01 : 0) + (t.energy < 20 ? 0.012 : 0);
     dir.x += (Math.random() - 0.5) * spread * 2; dir.y += (Math.random() - 0.5) * spread * 2; dir.z += (Math.random() - 0.5) * spread * 2; dir.normalize();
-    const speed = thrownWeapon ? w.throwSpd : w.speed * (0.45 + 0.55 * power);
+    const speed = thrownWeapon ? w.throwSpd * (0.65 + 0.35 * power) : w.speed * (0.45 + 0.55 * power);
     const dist = start.distanceTo(target), tt = dist / speed; dir.y += 0.5 * 9.8 * tt * tt / Math.max(dist, 1) * 0.9; dir.normalize();
     const kind = thrownWeapon ? wt : w.ammo === 'arrow' ? 'arrow' : w.ammo === 'stone' ? 'stone' : w.ammo === 'dart' ? 'dart' : wt;
     const recover = thrownWeapon ? { k: 'w', t: wt, n: 1 } : kind === 'arrow' ? { k: 'a', t: 'arrow', n: 1 } : kind === 'tknife' ? { k: 'w', t: 'tknife', n: 1 } : null;
@@ -591,8 +643,8 @@ export class Game {
       if (o.hp <= 0 && o.alive) { o.alive = false; o.deadT = 0; this.audio.play(o.kind === 'boar' ? 'boar' : 'deer', o.pos); }
       if (mine) this.hud.hitmark(!o.alive); return;
     }
-    if (mine) this.hud.hitmark(false);
-    this.particles.blood(tmpV.copy(o.pos).setY(o.pos.y + (o.isMutt ? 0.8 : d.loc === 'head' ? 1.65 : d.loc === 'leg' ? 0.5 : 1.15)), 6);
+    if (mine && d.amt > 0) this.hud.hitmark(false);
+    if (d.amt > 0) this.particles.blood(tmpV.copy(o.pos).setY(o.pos.y + (o.isMutt ? 0.8 : d.loc === 'head' ? 1.65 : d.loc === 'leg' ? 0.5 : 1.15)), 6);
     if (o.isMutt) {
       if (this.isHost) this.damageMutt(o, d); else this.net?.toHost({ type: 'hit', target: o.id, d });
       return;
@@ -604,13 +656,23 @@ export class Game {
   }
   applyDamage(t, d) {
     if (!t.alive || this.phase === 'countdown') return;
+    if (d.stagger) { t.action = null; t.charge = 0; t.cd = Math.max(t.cd, d.stagger); t.flinchT = 0.6; if (t === this.me) this.shake = Math.max(this.shake, 0.4); return; }
+    if (t.rollT > 0.08 && d.melee) { this.audio.play('roll', t.pos, 0.4); return; } // dodged
     let amt = d.amt, blocked = false, bleedMul = 1;
     if (d.dir && d.dir.n) { const l = Math.hypot(d.dir.x, d.dir.z) || 1; d.dir = { x: d.dir.x / l, z: d.dir.z / l }; }
     if (t.sleeping) { t.sleeping = false; if (t === this.me) this.hud.announce('', 'You are attacked in your sleep!', 2); }
     if (t.block && d.melee && d.dir) {
       const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
-      if (-(fx * d.dir.x + fz * d.dir.z) > 0.3) {
-        blocked = true; amt *= 0.2; t.stam -= d.amt * 1.3; t.stamUse = 1;
+      if (-(fx * d.dir.x + fz * d.dir.z) > 0.3 && d.grab) { t.block = false; }
+      else if (-(fx * d.dir.x + fz * d.dir.z) > 0.3 && d.guardBreak) {
+        t.block = false; t.cd = 1.0; t.flinchT = 0.6; amt *= 0.6; this.audio.play('clang', t.pos); this.audio.play('break', t.pos, 0.6);
+      } else if (-(fx * d.dir.x + fz * d.dir.z) > 0.3 && this.time - (t.blockStart || 0) < 0.3) {
+        // perfect parry: no damage, attacker staggered
+        this.audio.play('parry', t.pos); this.particles.spark(tmpV.copy(t.pos).setY(t.pos.y + 1.3), 16);
+        const atk = d.from && this.tmap.get(d.from); if (atk) this.dealDamage(atk, { amt: 0, stagger: 0.9, from: t.id }, t);
+        return;
+      } else if (-(fx * d.dir.x + fz * d.dir.z) > 0.3) {
+        blocked = true; amt *= t.weapon.t === 'fists' ? 0.5 : 0.2; t.stam -= d.amt * 1.3; t.stamUse = 1;
         this.audio.play('clang', t.pos); this.particles.spark(tmpV.copy(t.pos).setY(t.pos.y + 1.3), 8);
         if (t.stam <= 0) { t.stam = 0; t.block = false; t.cd = 1.0; if (t === this.me) this.hud.announce('', 'Guard broken!', 1.5); }
       }
@@ -635,7 +697,10 @@ export class Game {
       if (d.loc === 'arm' && Math.random() < (0.2 + (d.blunt || 0)) * bleedMul) I.arm = true;
       if (d.poison) I.poison += d.poison;
     }
+    if (t.knockT > 0 && !d.knock) amt *= 1.3;
     t.hp -= amt * mult;
+    if (d.knock && !blocked) { t.knockT = d.knock; t.action = null; t.charge = 0; t.draw = 0; t.block = false; t.sleeping = false; t.rollT = 0; if (t.climb) this.releaseClimb(t, true); }
+    else if (!blocked && amt * mult > 3) { t.flinchT = 0.3; if (amt * mult > 18 && t.action && !t.action.fired && t.action.kind === 'melee') { t.action = null; t.cd = 0.3; } }
     if (d.dir) { t.vel.x += d.dir.x * (blocked ? 1.5 : 3); t.vel.z += d.dir.z * (blocked ? 1.5 : 3); }
     if (t.channel && amt > 6) { t.channel = null; if (t === this.me) this.hud.announce('', 'Interrupted!', 1.2); }
     if (t.climb && !t.climb.perched && amt > 5 && Math.random() < 0.45) { this.releaseClimb(t, true); if (t === this.me) this.hud.announce('', 'You lose your grip!', 1.5); }
@@ -932,6 +997,8 @@ export class Game {
     t.vel.subVectors(t.pos, t.prevPos).divideScalar(Math.max(dt, 1e-3));
     t.crouch = !!(R.flags & 1); t.block = !!(R.flags & 2); t.swim = !!(R.flags & 4); t.grounded = !!(R.flags & 16); t.aiming = !!(R.flags & 32);
     t.sleeping = !!(R.flags & 256);
+    t.knockT = R.flags & 2048 ? 1 : 0; t.charge = R.flags & 4096 ? 0.8 : 0; t.throwAimT = R.flags & 8192 ? 0.5 : 0; t.flinchT = R.flags & 16384 ? 0.2 : 0;
+    if (R.flags & 32768) { if (!t.rRoll) t.rRoll = this.time; } else t.rRoll = 0;
     t.draw = R.draw;
     if (R.anim) { R.at += dt / Math.max(0.1, R.dur); if (R.at > 1) R.anim = 0; }
     if (t.inv.w[0].t !== R.wt) t.inv.w = [{ t: R.wt, n: 1 }];
@@ -948,10 +1015,12 @@ export class Game {
     const sp = climbing || perched ? 0 : Math.hypot(t.vel.x, t.vel.z);
     const a = sim ? t.action : (R.anim ? { anim: R.anim, t: R.at } : null);
     m.update(dt, {
-      speed: t.alive && !t.sleeping ? sp : 0, grounded: t.grounded || climbing || perched, crouch: t.crouch, sprint: sp > 6.5, swim: t.swim,
+      speed: t.alive && !t.sleeping && !(t.rollT > 0) && !t.rRoll && !(t.knockT > 0) ? sp : 0, grounded: t.grounded || climbing || perched, crouch: t.crouch, sprint: sp > 6.5, swim: t.swim,
       action: a ? a.anim : null, actionT: a ? a.t : 0, block: t.block, draw: t.draw, aiming: t.aiming, pitch: t.pitch,
       dead: !t.alive, deadT: t.deadT, limp: t.inj.leg, channel: sim ? !!t.channel : !!(R.flags & 64), hasAmmo: sim ? (t.inv.ammo[t.wdef.ammo] > 0) : !!(R.flags & 128),
       climb: climbing, climbMove: sim ? !!t.climb?.moving : Math.abs(t.vel.y) > 0.2, perch: perched, sleep: t.sleeping && t.alive,
+      roll: sim ? (t.rollT > 0 ? 1 - t.rollT / 0.55 : -1) : (t.rRoll ? Math.min(0.999, (this.time - t.rRoll) / 0.55) : -1),
+      knock: t.alive && t.knockT > 0, charge: t.charge > 0.3 ? Math.min(1, (t.charge - 0.3) / 0.5) : 0, throwAim: t.throwAimT > 0.1, flinch: t.flinchT > 0 ? 1 : 0,
     });
     const wm = m.weapon; if (wm && wm.userData.string) { const pos = wm.userData.string.geometry.attributes.position; pos.setZ(1, -wm.userData.D - t.draw * 0.42); pos.needsUpdate = true; }
     const dc = t.pos.distanceTo(this.camera.position);
@@ -982,7 +1051,7 @@ export class Game {
     if (t.inv.sel !== best && !t.action) { t.inv.sel = best; t.draw = 0; }
   }
   botControl(t, dt) {
-    const B = t.brain, c = blankCtrl(), p = t.pos;
+    const B = t.brain, c = blankCtrl(), p = t.pos; c.instant = true;
     if (this.phase === 'countdown') return c;
     B.think -= dt; B.react -= dt; B.blockT -= dt; B.useCd -= dt;
     if (B.think <= 0) { B.think = 0.25 + Math.random() * 0.2; this.botDecide(t); }
@@ -1022,9 +1091,12 @@ export class Game {
           c.mx = -dz / dist * B.strafe * 0.5; c.mz = dx / dist * B.strafe * 0.5;
           if (dist < 1.0) { c.mx -= dx / dist; c.mz -= dz / dist; }
         }
-        if (!e.isMutt && dist < 3.6 && (e.action || (e.remote && e.remote.anim)) && B.blockT <= 0 && Math.random() < this.diff.block * dt * 12) B.blockT = 0.5;
+        const eAttacking = !e.isMutt && (e.action || (e.remote && e.remote.anim) || e.charge > 0.3);
+        if (eAttacking && dist < 3.6 && B.blockT <= 0 && Math.random() < this.diff.block * dt * 12) B.blockT = 0.5;
+        if (eAttacking && dist < 3.2 && t.stam > 30 && Math.random() < this.diff.block * dt * 3) { c.dodge = true; c.mx = -dz / dist * B.strafe - dx / dist * 0.5; c.mz = dx / dist * B.strafe - dz / dist * 0.5; }
+        if (!e.isMutt && e.block && dist < 1.6 && t.cd <= 0 && Math.random() < dt * 2.5) c.grab = true;
         c.block = B.blockT > 0 && w.kind === 'melee';
-        if (dist < w.reach * 0.98 && Math.abs(angDiff(t.yaw, c.faceYaw)) < 0.45 && t.cd <= 0 && B.react <= 0 && !c.block && Math.abs(e.pos.y - p.y) < 1.6) { c.attackPressed = true; B.react = this.diff.react * (0.3 + Math.random() * 0.8); }
+        if (dist < w.reach * 0.98 && Math.abs(angDiff(t.yaw, c.faceYaw)) < 0.45 && t.cd <= 0 && B.react <= 0 && !c.block && Math.abs(e.pos.y - p.y) < 1.6) { if (t.stam > 50 && (Math.random() < 0.2 || e.block || e.knockT > 0)) c.power = true; else c.attackPressed = true; B.react = this.diff.react * (0.3 + Math.random() * 0.8); }
         if (w.throwable && dist > 7 && dist < 18 && Math.random() < dt * 0.25 && t.inv.w.length > 2) { c.throwPressed = true; c.aimPoint = new THREE.Vector3(e.pos.x, tgtY, e.pos.z); }
         c.aimPoint = c.aimPoint || new THREE.Vector3(e.pos.x, tgtY, e.pos.z);
       }
@@ -1032,7 +1104,7 @@ export class Game {
       const dx = p.x - e.pos.x, dz = p.z - e.pos.z, d = Math.hypot(dx, dz) || 1;
       goal = [p.x + dx / d * 30, p.z + dz / d * 30]; sprint = t.stam > 15;
       // pursued by a herder: run toward the nearest tribute instead
-      if (e.isMutt && e.kind === 'herder') { const n = this.nearestTribute(t).o; if (n) goal = [n.pos.x, n.pos.z]; }
+      if (e.isMutt && e.kind === 'herder') { const nt = this.nearestTribute(t); goal = nt.o && nt.d < Math.hypot(p.x, p.z) ? [nt.o.pos.x, nt.o.pos.z] : [0, 0]; }
     }
     if (goal) {
       let dx = goal[0] - p.x, dz = goal[1] - p.z; const d = Math.hypot(dx, dz);
@@ -1087,7 +1159,7 @@ export class Game {
     }
     // isolation: don't stray too far or the woods send a herder
     const lim = this.isoLimit();
-    if (t.dN > lim * 0.8) { const n = this.nearestTribute(t).o; if (n) { const dx = n.pos.x - p.x, dz = n.pos.z - p.z, d = Math.hypot(dx, dz) || 1; const keep = lim * 0.45; B.goal = [n.pos.x - dx / d * keep, n.pos.z - dz / d * keep]; B.goalKind = 'regroup'; return; } }
+    if (t.dN > lim * 0.8) { const nt = this.nearestTribute(t), n = nt.o && nt.d < Math.hypot(p.x, p.z) ? nt.o : { pos: new THREE.Vector3() }; if (n) { const dx = n.pos.x - p.x, dz = n.pos.z - p.z, d = Math.hypot(dx, dz) || 1; const keep = lim * 0.45; B.goal = [n.pos.x - dx / d * keep, n.pos.z - dz / d * keep]; B.goalKind = 'regroup'; return; } }
     // sleep when exhausted (preferably up a tree)
     if (t.energy < 28 || (B.wantSleep && t.energy < 90)) {
       B.wantSleep = true;
@@ -1156,30 +1228,32 @@ export class Game {
   // ---------------- host events ----------------
   hostEvents(dt) {
     const T = this.time, once = (k) => { if (this.evDone[k]) return false; this.evDone[k] = true; return true; };
-    MUTT_WAVES.forEach((w, i) => { if (T > w.t && once('mw' + i)) { this.spawnMutts(w.n); this.announce('Something stalks the woods', 'A pack of mutts has been released into the arena.'); } });
+    MUTT_WAVES.forEach((w, i) => { if (T > w.t && once('mw' + i)) { this.spawnMutts(w.n); this.announce('Something stalks the woods', 'A pack of mutts has been released into the arena.', null); } });
     if (T > FOG_EVENT.t && once('fog')) {
       const a = Math.random() * 6.28, d = 180;
       this.fog = { x: Math.cos(a) * d, z: Math.sin(a) * d, r: FOG_EVENT.r, until: T + FOG_EVENT.dur, vx: -Math.cos(a) * 0.4, vz: -Math.sin(a) * 0.4 };
-      this.announce('A toxic fog rolls in', 'Stay out of the green mist. It poisons all who breathe it.');
+      this.announce('A toxic fog rolls in', 'Stay out of the green mist. It poisons all who breathe it.', 'hiss');
     }
     if (this.fog && T > this.fog.until) this.fog = null;
-    if (T > FEAST.announce && once('feastA')) this.announce('A feast at the Cornucopia', 'In 30 seconds, supplies everyone needs will appear at the center.');
+    if (T > FEAST.announce && once('feastA')) this.announce('A feast at the Cornucopia', 'In 30 seconds, supplies everyone needs will appear at the center.', 'bell');
     if (T > FEAST.t && once('feast')) {
       const r = this.rand, out = [];
       for (let i = 0; i < 8; i++) out.push({ it: { k: 'p', t: 'pack', n: 1, items: packContents(r, true) }, p: [-7 + r() * 6, (r() - 0.5) * 6] });
       for (let i = 0; i < 1; i++) { const w = rollWeapon(r, 'high'); out.push({ it: w, p: [-4 + r() * 4, (r() - 0.5) * 4] }); const am = ammoFor(w.t, r); if (am) out.push({ it: am, p: [-3, (r() - 0.5) * 4] }); }
       out.push({ it: { k: 'r', t: 'scale', n: 1 }, p: [-5, 0] });
-      this.spawnItems(out); this.announce('The Feast has begun', 'Supplies wait at the Cornucopia.');
+      this.spawnItems(out); this.announce('The Feast has begun', 'Supplies wait at the Cornucopia.', 'bell');
     }
     // isolation herders: stray too far from everyone and something comes to drive you back
     const lim = this.isoLimit();
     for (const t of this.tributes) {
       if (!t.alive) continue;
-      t.dN = this.nearestTribute(t).d; t.herderCd -= dt;
+      t.dN = Math.min(this.nearestTribute(t).d, Math.hypot(t.pos.x, t.pos.z)); t.herderCd -= dt;
       if (T < 60) continue;
       if (t.dN > lim) {
         t.isoT += dt;
-        if (t.isoT > 6 && !t.isoWarned) { t.isoWarned = true; this.tell(t, 'The woods grow restless', `You have strayed too far from the other tributes. Move closer (within ${Math.round(lim)}m) or something will drive you to them.`); this.howl(tmpV.set(t.pos.x + 80, t.pos.y, t.pos.z + 60).clone()); }
+        // warning: crows gather and caw around you
+        t.cawT -= dt;
+        if (t.isoT > 5 && t.cawT <= 0 && !t.herder) { t.cawT = 5 + Math.random() * 3; const a = Math.random() * 6.28; this.personalSnd(t, 'caw', new THREE.Vector3(t.pos.x + Math.cos(a) * 18, t.pos.y + 6, t.pos.z + Math.sin(a) * 18)); }
         if (t.isoT > 22 && !t.herder && t.herderCd <= 0) this.spawnHerder(t);
       } else { t.isoT = Math.max(0, t.isoT - dt * 2); if (t.isoT === 0) t.isoWarned = false; }
     }
@@ -1198,9 +1272,13 @@ export class Game {
       }
     }
   }
-  tell(t, a, b) { if (t === this.me) { this.hud.announce(a, b, 6); this.audio.play('chime'); } else if (!t.bot && t.owner !== 'host') this.net?.send(t.owner, { type: 'ann', a, b }); }
+  // a sound only one tribute should hear (warnings)
+  personalSnd(t, k, pos) { if (t === this.me) this.audio.play(k, pos); else if (!t.bot && t.owner !== 'host') this.net?.send(t.owner, { type: 'snd', k, p: [r2(pos.x), r2(pos.y), r2(pos.z)] }); }
+  // a sound everyone near it hears (mutt barks, howls)
+  beastSnd(k, pos) { if (k === 'howl') this.audio.howl(pos); else this.audio.play(k, pos); this.net?.broadcast({ type: 'snd', k, p: [r2(pos.x), r2(pos.y), r2(pos.z)] }); }
+  tell(t, a, b) { if (t === this.me) { this.hud.announce(a, b, 6); } else if (!t.bot && t.owner !== 'host') this.net?.send(t.owner, { type: 'ann', a, b }); }
   spawnHerder(t) {
-    const n = this.nearestTribute(t).o;
+    const nt = this.nearestTribute(t), toC = Math.hypot(t.pos.x, t.pos.z), n = nt.o && nt.d < toC ? nt.o : null;
     let dx = t.pos.x - (n ? n.pos.x : 0), dz = t.pos.z - (n ? n.pos.z : 0); const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
     let x = t.pos.x + dx * 45 - dz * 8, z = t.pos.z + dz * 45 + dx * 8;
     x = clamp(x, -460, 460); z = clamp(z, -460, 460);
@@ -1208,9 +1286,8 @@ export class Game {
     const m = this.addMutt('m' + (this.muttSeq++), x, z, 'herder');
     m.quarry = t.id; t.herder = m.id;
     this.howl(m.pos);
-    this.tell(t, 'You are being hunted', 'A herder mutt is driving you back toward the others. Run to another tribute — or stand and fight.');
   }
-  announce(a, b) { const m = { type: 'ann', a, b }; this.net?.broadcast(m); this.hud.announce(a, b, 6); this.audio.play('chime'); }
+  announce(a, b, snd = 'chime') { const m = { type: 'ann', a, b, snd }; this.net?.broadcast(m); this.hud.announce(a, b, 6); if (snd) this.audio.play(snd); }
   nightFall() {
     const names = this.fallenToday; this.fallenToday = [];
     this.hud.announce('Night falls', names.length ? `The fallen: ${names.join(', ')}` : 'No tribute fell today.', 7);
@@ -1249,7 +1326,8 @@ export class Game {
       const t = alive[Math.floor(Math.random() * alive.length)];
       const a = Math.random() * 6.28; let x = clamp(t.pos.x + Math.cos(a) * 55, -460, 460), z = clamp(t.pos.z + Math.sin(a) * 55, -460, 460);
       if (this.world.waterDepth(x, z) > 0.3) { x = t.pos.x * 0.8; z = t.pos.z * 0.8; }
-      this.addMutt('m' + (this.muttSeq++), x, z, 'wolf');
+      const mm = this.addMutt('m' + (this.muttSeq++), x, z, 'wolf');
+      if (k % 2 === 0) this.beastSnd('howl', mm.pos);
     }
   }
   addMutt(id, x, z, kind = 'wolf') {
@@ -1264,7 +1342,7 @@ export class Game {
     const a = d.from && this.tmap.get(d.from); if (a && m.kind !== 'herder') m.target = a;
     if (m.hp <= 0) {
       m.alive = false; m.deadT = 0; this.audio.play('growl', m.pos, 0.6);
-      if (m.kind === 'herder') { const q = this.tmap.get(m.quarry); if (q) { q.herder = null; q.herderCd = 90; q.isoT = 0; this.tell(q, 'The herder is slain', 'The woods will send another if you stay apart from the others.'); } }
+      if (m.kind === 'herder') { const q = this.tmap.get(m.quarry); if (q) { q.herder = null; q.herderCd = 90; q.isoT = 0;  } }
     }
   }
   updateMutts(dt) {
@@ -1278,7 +1356,7 @@ export class Game {
         if (m.kind === 'herder') {
           const q = this.tmap.get(m.quarry);
           if (!m.retreat && (!q || !q.alive || q.dN < lim * 0.55)) {
-            m.retreat = true; m.life = 7; if (q) { q.herder = null; q.herderCd = 40; q.isoT = 0; if (q.alive) this.tell(q, '', 'The herder turns back into the trees… for now.'); }
+            m.retreat = true; m.life = 7; if (q) { q.herder = null; q.herderCd = 40; q.isoT = 0;  }
             this.howl(m.pos);
           }
           m.target = m.retreat ? null : q;
@@ -1298,7 +1376,8 @@ export class Game {
             const herder = m.kind === 'herder';
             setTimeout(() => { if (m.alive && T.alive && T.pos.distanceTo(m.pos) < 3 && Math.abs(T.pos.y - m.pos.y) < 1.5) this.dealDamage(T, { amt: herder ? 17 : 11, from: null, loc: Math.random() < 0.5 ? 'leg' : 'arm', bleed: herder ? 0.55 : 0.45, cause: herder ? 'was run down by a herder mutt' : 'was mauled by mutts', dir: { x: T.pos.x - m.pos.x, z: T.pos.z - m.pos.z, n: true }, melee: true }, null); }, 220);
           }
-          if (Math.random() < dt * 0.15) this.audio.play('growl', m.pos, 0.7);
+          m.barkT = (m.barkT ?? Math.random()) - dt;
+          if (m.barkT <= 0) { m.barkT = (m.kind === 'herder' ? 1.3 : 3) + Math.random() * 2.5; this.beastSnd(Math.random() < 0.7 ? 'bark' : 'growl', m.pos); }
         }
         m.vel.x += (tx * sp - m.vel.x) * Math.min(1, dt * 6); m.vel.z += (tz * sp - m.vel.z) * Math.min(1, dt * 6);
         m.pos.x += m.vel.x * dt; m.pos.z += m.vel.z * dt; m.pos.y = W.heightAt(m.pos.x, m.pos.z);
@@ -1371,7 +1450,7 @@ export class Game {
   // ---------------- camera ----------------
   updateCamera(dt) {
     const v = this.viewTarget(), cam = this.camera, W = this.world;
-    const aiming = v === this.me && v.alive && (this.mouse.r || v.draw > 0) && v.wdef.kind !== 'melee';
+    const aiming = v === this.me && v.alive && (((this.mouse.r || v.draw > 0) && v.wdef.kind !== 'melee') || v.throwAimT > 0.1);
     const dTarget = aiming ? 2.0 : (v.alive ? (v.climb ? 4.2 : 3.7) : 5);
     this.camDist += (dTarget - this.camDist) * Math.min(1, dt * 8);
     const fovT = aiming ? this.settings.fov - 18 * (v.wdef.kind === 'bow' ? (0.4 + v.draw * 0.6) : 1) : this.settings.fov;
@@ -1405,6 +1484,7 @@ export class Game {
     let f = 0; if (t.crouch) f |= 1; if (t.block) f |= 2; if (t.swim) f |= 4; if (t.alive) f |= 8; if (t.grounded) f |= 16; if (t.aiming) f |= 32; if (t.channel) f |= 64;
     const wd = t.wdef; if (wd.ammo && t.inv.ammo[wd.ammo] > 0) f |= 128;
     if (t.sleeping) f |= 256; if (t.climb && !t.climb.perched) f |= 512; if (t.perched) f |= 1024;
+    if (t.knockT > 0) f |= 2048; if (t.charge > 0.3) f |= 4096; if (t.throwAimT > 0.1) f |= 8192; if (t.flinchT > 0) f |= 16384; if (t.rollT > 0) f |= 32768;
     return [t.id, r2(t.pos.x), r2(t.pos.y), r2(t.pos.z), r3(t.yaw), r3(t.pitch), f, a ? ANIMS.indexOf(a.anim) + 1 : 0, a ? r3(a.t) : 0, a ? r3(a.dur) : 0, t.weapon.t, Math.round(t.hp), t.kills, r3(t.draw), t.armor.body?.t || 0, t.armor.head ? 1 : 0];
   }
   unpack(t, d) {
@@ -1425,7 +1505,7 @@ export class Game {
     } else this.net.toHost({ type: 'st', d: this.pack(this.me) });
   }
   playSnd(m) {
-    if (m.k === 'howl') { this.audio.howl(new THREE.Vector3(...m.p)); return; }
+    if (m.p) { const pos = new THREE.Vector3(...m.p); if (m.k === 'howl') this.audio.howl(pos); else this.audio.play(m.k, pos); return; }
     const t = this.tmap.get(m.id); if (t && t !== this.me) this.audio.voice(m.k, t.pos, t.f0);
   }
   bindNet() {
@@ -1469,7 +1549,7 @@ export class Game {
       N.on('proj', (m) => { if (m.o !== this.myId) this.remoteProj(m); });
       N.on('fire', (m) => this.addFire(m.id, m.x, m.z));
       N.on('snd', (m) => this.playSnd(m));
-      N.on('ann', (m) => { this.hud.announce(m.a, m.b, 6); this.audio.play('chime'); });
+      N.on('ann', (m) => { this.hud.announce(m.a, m.b, 6); if (m.snd !== null) this.audio.play(m.snd || 'chime'); });
       N.on('kill', (m) => this.handleKill(m));
       N.on('end', (m) => this.handleEnd(m));
       N.on('para', (m) => this.handlePara(m));
@@ -1499,7 +1579,7 @@ export class Game {
   }
 }
 
-function blankCtrl() { return { mx: 0, mz: 0, f: 0, sprint: false, jump: false, crouch: false, attack: false, attackPressed: false, aim: false, block: false, throwPressed: false, faceYaw: null, aimPoint: null }; }
+function blankCtrl() { return { mx: 0, mz: 0, f: 0, sprint: false, jump: false, crouch: false, attack: false, attackPressed: false, attackReleased: false, aim: false, block: false, throwPressed: false, throwAim: false, dodge: false, grab: false, instant: false, power: false, faceYaw: null, aimPoint: null }; }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function fmtTime(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 const RING_GEO = new THREE.RingGeometry(0.42, 0.5, 32);
