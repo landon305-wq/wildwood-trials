@@ -102,7 +102,9 @@ input[type=range]{accent-color:var(--gold);width:180px}
 #announce.show{opacity:1}
 #subAnnounce{position:absolute;top:calc(22% + 54px);left:0;right:0;text-align:center;color:#fff;text-shadow:0 1px 6px #000;opacity:0;transition:opacity .5s;padding:0 16px}
 #subAnnounce.show{opacity:1}
-#countdown{position:absolute;top:36%;left:0;right:0;text-align:center;font-family:Cinzel,serif;font-size:110px;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.8)}
+#countdown{position:absolute;top:36%;left:0;right:0;text-align:center;font-family:Cinzel,serif;font-size:120px;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.8)}
+#countdown.pop{animation:cdpop .9s ease-out}
+@keyframes cdpop{0%{transform:scale(1.7);opacity:0;color:#ffd27a}15%{transform:scale(1);opacity:1}100%{transform:scale(.92);opacity:.85}}
 #prompt{position:absolute;left:50%;top:62%;transform:translateX(-50%);background:rgba(0,0,0,.55);border:1px solid var(--line);padding:7px 14px;border-radius:8px;display:none;white-space:nowrap}
 #prompt kbd{background:var(--gold);color:#111;border-radius:4px;padding:0 6px;font-weight:700;margin-right:6px}
 #channel{position:absolute;left:50%;top:56%;transform:translateX(-50%);display:none;align-items:center;gap:8px;background:rgba(0,0,0,.5);padding:6px 12px 6px 6px;border-radius:999px}

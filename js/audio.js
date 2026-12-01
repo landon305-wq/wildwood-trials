@@ -189,33 +189,76 @@ export class AudioEngine {
     o.type = type; o.frequency.setValueAtTime(f1, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
     o.connect(g); g.connect(dest); this.env(g, t, a, vol, dur * 0.2, dur * 0.8); o.start(t); o.stop(t + dur + 0.05);
   }
-  // Formant-synthesized human voice. kind: grunt | pain | scream | death | breath. pitch ~0.7 (deep) .. 1.5 (high)
-  voice(kind, pos, pitch = 1) {
+  // Human voice: glottal-pulse source -> slight saturation -> 4 vowel formants, with breath, vibrato and jitter.
+  // kind: grunt | pain | scream | breath. f0 = the speaker's base pitch in Hz (men ~100-135, women ~185-235).
+  glottal() {
+    if (this._glot) return this._glot;
+    const n = 64, re = new Float32Array(n), im = new Float32Array(n);
+    for (let k = 1; k < n; k++) im[k] = -Math.pow(k, -1.35) / (1 + Math.pow(k / 28, 2));
+    return (this._glot = this.ctx.createPeriodicWave(re, im));
+  }
+  shaper(k) {
+    this._sh = this._sh || {}; const key = k.toFixed(2); if (this._sh[key]) return this._sh[key];
+    const n = 1024, c = new Float32Array(n), a = 1 + k * 5;
+    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * a) / Math.tanh(a); }
+    return (this._sh[key] = c);
+  }
+  voice(kind, pos, f0 = 125) {
     const ctx = this.ctx; if (!ctx) return;
-    const range = { grunt: 30, pain: 50, scream: 110, death: 90, breath: 14 }[kind] || 40;
+    if (f0 < 20) f0 *= 125;
+    const range = { grunt: 30, pain: 55, scream: 115, breath: 14 }[kind] || 60;
     const sp = this.spatial(pos, range); if (!sp) return;
-    const o = this.out(sp), t = ctx.currentTime, f0 = 125 * pitch;
+    const o = this.out(sp), t = ctx.currentTime + 0.005, r = Math.random, pick = (a) => a[Math.floor(r() * a.length)];
     if (kind === 'breath') { this.noise(t, 0.35, 'bandpass', 1100, 0.12, o, 1.5); this.noise(t + 0.45, 0.4, 'bandpass', 800, 0.1, o, 1.5); return; }
-    const P = {
-      grunt: { dur: 0.16, f: [f0 * 1.05, f0 * 0.8], form: [520, 1050, 2400], vol: 0.22, vib: 0 },
-      pain: { dur: 0.38, f: [f0 * 1.6, f0 * 1.0], form: [760, 1200, 2700], vol: 0.3, vib: 4 },
-      scream: { dur: 1.25, f: [f0 * 2.3, f0 * 2.9, f0 * 1.9], form: [900, 1400, 3000], vol: 0.42, vib: 12 },
-      death: { dur: 1.1, f: [f0 * 2.0, f0 * 0.7], form: [700, 1150, 2600], vol: 0.38, vib: 8 },
-    }[kind];
-    const src = ctx.createOscillator(); src.type = 'sawtooth';
-    src.frequency.setValueAtTime(P.f[0], t);
-    if (P.f.length === 3) { src.frequency.linearRampToValueAtTime(P.f[1], t + P.dur * 0.35); src.frequency.exponentialRampToValueAtTime(P.f[2], t + P.dur); }
-    else src.frequency.exponentialRampToValueAtTime(P.f[1], t + P.dur);
-    if (P.vib) { const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 5.5 + Math.random() * 2; lg.gain.value = P.vib; l.connect(lg); lg.connect(src.detune); l.start(t); l.stop(t + P.dur + 0.1); }
-    const g = ctx.createGain(); this.env(g, t, 0.03, P.vol, P.dur * 0.55, P.dur * 0.45);
-    const breathy = ctx.createBufferSource(); breathy.buffer = this.noiseBuf; const bg = ctx.createGain(); bg.gain.value = 0.25; breathy.connect(bg);
-    for (const [i, f] of P.form.entries()) {
-      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * (0.9 + pitch * 0.1); bp.Q.value = 6 + i * 2;
-      const fg = ctx.createGain(); fg.gain.value = [1, 0.6, 0.25][i];
-      src.connect(bp); bg.connect(bp); bp.connect(fg); fg.connect(g);
+    const VOW = {
+      a: [[800, 80, 1], [1200, 90, 0.5], [2500, 120, 0.18], [3500, 160, 0.08]], u: [[580, 70, 1], [1050, 80, 0.4], [2400, 110, 0.12], [3300, 160, 0.05]],
+      e: [[560, 60, 1], [1800, 90, 0.4], [2550, 120, 0.2], [3400, 160, 0.08]], ae: [[720, 80, 1], [1700, 90, 0.5], [2450, 120, 0.22], [3500, 160, 0.09]],
+      o: [[480, 70, 1], [820, 80, 0.45], [2450, 110, 0.1], [3300, 160, 0.05]],
+    };
+    const fem = f0 > 165, fs = fem ? 1.16 : 1;
+    let P;
+    if (kind === 'grunt') P = { dur: 0.13 + r() * 0.08, v: [pick(['u', 'a', 'o']), 'u'], pc: [[0, 1.05], [0.25, 1.18], [1, 0.82]], vol: 0.5, h: 0.6, rough: 0.35, vib: 0 };
+    else if (kind === 'pain') P = { dur: 0.3 + r() * 0.18, v: [pick(['a', 'ae', 'o']), pick(['u', 'o'])], pc: [[0, 1.3], [0.12, 1.7 + r() * 0.3], [1, 1.0]], vol: 0.6, h: 0.35, rough: 0.6, vib: 14 };
+    else P = { dur: 1.0 + r() * 0.5, v: [pick(['a', 'ae', 'e']), 'a'], pc: [[0, 1.7], [0.12, 2.5 + r() * 0.4], [0.65, 2.4], [1, 1.6]], vol: 0.75, h: 0.18, rough: 0.9, vib: 30 };
+    const D = P.dur;
+    const src = ctx.createOscillator(); src.setPeriodicWave(this.glottal());
+    src.frequency.setValueAtTime(f0 * P.pc[0][1], t);
+    for (let i = 1; i < P.pc.length; i++) src.frequency.linearRampToValueAtTime(f0 * P.pc[i][1] * (0.97 + r() * 0.06), t + D * P.pc[i][0]);
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 5 + r() * 2; lg.gain.value = P.vib + 5; lfo.connect(lg); lg.connect(src.detune);
+    const jit = ctx.createOscillator(), jg = ctx.createGain(); jit.type = 'triangle'; jit.frequency.value = 23 + r() * 9; jg.gain.value = 12; jit.connect(jg); jg.connect(src.detune);
+    const drive = ctx.createGain(); drive.gain.value = 0.8 + P.rough; const ws = ctx.createWaveShaper(); ws.curve = this.shaper(P.rough); src.connect(drive); drive.connect(ws);
+    const nz = ctx.createBufferSource(); nz.buffer = this.noiseBuf; const nh = ctx.createBiquadFilter(); nh.type = 'highpass'; nh.frequency.value = 600; const ng = ctx.createGain();
+    ng.gain.setValueAtTime(P.h * 1.4, t); ng.gain.linearRampToValueAtTime(P.h * 0.35, t + Math.min(0.07, D * 0.3)); ng.gain.linearRampToValueAtTime(P.h * 0.25, t + D);
+    nz.connect(nh); nh.connect(ng);
+    const out = ctx.createGain(); this.env(out, t, kind === 'scream' ? 0.06 : 0.02, P.vol, D * 0.55, D * 0.45);
+    const V0 = VOW[P.v[0]], V1 = VOW[P.v[1]];
+    for (let i = 0; i < 4; i++) {
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(V0[i][0] * fs, t); bp.frequency.linearRampToValueAtTime(V1[i][0] * fs, t + D * 0.8);
+      bp.Q.value = V0[i][0] / V0[i][1];
+      const fg = ctx.createGain(); fg.gain.value = V0[i][2] * (i === 0 ? 2.2 : 2.6);
+      ws.connect(bp); ng.connect(bp); bp.connect(fg); fg.connect(out);
     }
-    g.connect(o); if (kind === 'scream' || kind === 'death') g.connect(this.verbIn);
-    src.start(t); src.stop(t + P.dur + 0.1); breathy.start(t, Math.random()); breathy.stop(t + P.dur + 0.1);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = fem ? 5200 : 4200; out.connect(lp); lp.connect(o);
+    if (kind === 'scream') lp.connect(this.verbIn);
+    for (const n of [src, lfo, jit]) { n.start(t); n.stop(t + D + 0.1); }
+    nz.start(t, r() * 1.5); nz.stop(t + D + 0.1);
+  }
+  // countdown end: an eerie wailing siren (two detuned sweeping saws, partly ring-modulated)
+  siren() {
+    const ctx = this.ctx; if (!ctx) return;
+    const t = ctx.currentTime, g = ctx.createGain(), lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 2400; lp.connect(g); g.connect(this.sfx); g.connect(this.verbIn);
+    this.env(g, t, 0.15, 0.4, 2.9, 0.9);
+    const ring = ctx.createGain(); ring.gain.value = 0; const rm = ctx.createOscillator(); rm.frequency.value = 37; rm.connect(ring.gain); ring.connect(lp);
+    const dir = ctx.createGain(); dir.gain.value = 0.55; dir.connect(lp);
+    for (const d of [0, 9]) {
+      const s = ctx.createOscillator(); s.type = 'sawtooth'; s.detune.value = d;
+      s.frequency.setValueAtTime(260, t); s.frequency.linearRampToValueAtTime(880, t + 0.9); s.frequency.linearRampToValueAtTime(330, t + 1.8);
+      s.frequency.linearRampToValueAtTime(940, t + 2.7); s.frequency.linearRampToValueAtTime(180, t + 3.8);
+      s.connect(ring); s.connect(dir); s.start(t); s.stop(t + 4);
+    }
+    rm.start(t); rm.stop(t + 4);
   }
   howl(pos) {
     const ctx = this.ctx; if (!ctx) return;
@@ -229,8 +272,8 @@ export class AudioEngine {
   }
   play(name, pos = null, vol = 1) {
     const ctx = this.ctx; if (!ctx) return;
-    const sp = this.spatial(pos, name === 'cannon' || name === 'gong' ? 1e9 : name === 'bow' ? 80 : 55); if (!sp) return;
-    if (name === 'cannon' || name === 'gong') { sp.gain = 1; sp.pan = 0; }
+    const sp = this.spatial(pos, name === 'cannon' || name === 'gong' || name === 'thud' ? 1e9 : name === 'bow' ? 80 : 55); if (!sp) return;
+    if (name === 'cannon' || name === 'gong' || name === 'thud') { sp.gain = 1; sp.pan = 0; }
     sp.gain *= vol;
     const o = this.out(sp), t = ctx.currentTime;
     switch (name) {
@@ -242,7 +285,8 @@ export class AudioEngine {
       case 'bow': this.tone(t, 'triangle', 190, 120, 0.15, 0.4, o); this.noise(t, 0.12, 'bandpass', 1500, 0.2, o, 1, 600); break;
       case 'throw': this.noise(t, 0.25, 'bandpass', 700, 0.3, o, 2, 2000); break;
       case 'thunk': this.tone(t, 'sine', 220, 90, 0.08, 0.4, o); this.noise(t, 0.06, 'lowpass', 900, 0.4, o); break;
-      case 'cannon': this.noise(t, 2.8, 'lowpass', 180, 1.0, o, 0.7, 40); this.tone(t, 'sine', 70, 30, 1.2, 0.8, o); o.connect(this.verbIn); break;
+      case 'cannon': this.noise(t, 0.09, 'highpass', 700, 1.0, o); this.noise(t, 3.6, 'lowpass', 150, 1.8, o, 0.7, 30); this.tone(t, 'sine', 62, 24, 2.4, 1.5, o); this.tone(t, 'triangle', 95, 30, 0.7, 0.9, o); o.connect(this.verbIn); break;
+      case 'thud': this.tone(t, 'sine', 95, 36, 0.9, 1.3, o); this.tone(t, 'triangle', 60, 30, 1.1, 0.6, o); this.noise(t, 0.22, 'lowpass', 240, 0.9, o); o.connect(this.verbIn); break;
       case 'gong': for (const [f, v] of [[110, .4], [167, .3], [231, .25], [298, .2], [412, .12]]) this.tone(t, 'sine', f, f * 0.995, 5, v, o, 0.01); o.connect(this.verbIn); break;
       case 'pickup': this.tone(t, 'sine', 660, 660, 0.08, 0.25, o); this.tone(t + 0.07, 'sine', 990, 990, 0.12, 0.25, o); break;
       case 'eat': for (let i = 0; i < 3; i++) this.noise(t + i * 0.18, 0.08, 'bandpass', 1800, 0.35, o, 1); break;

@@ -67,7 +67,8 @@ export class Hud {
     if (this.annT > 0 && (this.annT -= dt) <= 0) this.el.ann.classList.remove('show');
     if (this.subT > 0 && (this.subT -= dt) <= 0) this.el.sub.classList.remove('show');
     // countdown
-    if (g.time < 0) this.el.count.textContent = Math.ceil(-g.time); else this.el.count.textContent = '';
+    const cdTxt = g.time < 0 ? String(Math.ceil(-g.time)) : '';
+    if (cdTxt !== this.el.count.textContent) { this.el.count.textContent = cdTxt; this.el.count.classList.remove('pop'); void this.el.count.offsetWidth; if (cdTxt) this.el.count.classList.add('pop'); }
     // overlay effects (damage flash, poison, bleeding, burn)
     this.flashA = Math.max(0, this.flashA - dt * 2.2);
     let ov = '';
@@ -112,6 +113,7 @@ export class Hud {
       const d = WEAPONS[w.t]; let a = '';
       if (d.ammo) a = me.inv.ammo[d.ammo] + (d.kind === 'crossbow' ? (me.loaded ? '+1' : '') : '');
       if (w.t === 'tknife') a = '×' + w.n;
+      if (w.t === 'arrow') a = '×' + me.inv.ammo.arrow;
       return `<div class="slot ${i === me.inv.sel ? 'sel' : ''}"><span class="k">${i + 1}</span><span class="a">${a}</span><span class="n">${d.name}</span></div>`;
     }).join('');
     const c = me.inv.c;

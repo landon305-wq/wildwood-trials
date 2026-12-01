@@ -25,7 +25,55 @@ const BONES = [
   ['thR', 'hips', [-0.1, -0.05, 0]], ['knR', 'thR', [0, -0.43, 0]], ['ftR', 'knR', [0, -0.43, 0]],
 ];
 
-function buildSkinned(boneDefs, parts) {
+// ---------- procedural surface textures (cloth weave, skin, hair strands, leather, fur) ----------
+const TEX = {};
+function valueNoise(S, L, rnd) {
+  const g = new Float32Array(L * L); for (let i = 0; i < L * L; i++) g[i] = rnd();
+  const out = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const fx = x / S * L, fy = y / S * L, i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j;
+    const a = g[(j % L) * L + i % L], b = g[(j % L) * L + (i + 1) % L], c = g[((j + 1) % L) * L + i % L], d = g[((j + 1) % L) * L + (i + 1) % L];
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    out[y * S + x] = (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy;
+  }
+  return out;
+}
+export function surfaceTex(kind) {
+  if (TEX[kind]) return TEX[kind];
+  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(S, S), d = img.data, rnd = Math.random;
+  const n1 = valueNoise(S, 16, rnd), n2 = valueNoise(S, 64, rnd);
+  const strands = new Float32Array(S); for (let i = 0; i < S; i++) strands[i] = 0.6 + rnd() * 0.4;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const k = y * S + x; let v;
+    if (kind === 'cloth') {
+      const cx = Math.floor(x / 4), cy = Math.floor(y / 4), tx = x % 4, ty = y % 4, warp = (cx + cy) % 2 === 0;
+      v = warp ? (ty === 0 ? 0.78 : 0.97 - (tx === 0 ? 0.06 : 0)) : (tx === 0 ? 0.78 : 0.97 - (ty === 0 ? 0.06 : 0));
+      v *= 0.9 + n1[k] * 0.12; v -= rnd() * 0.05;
+    } else if (kind === 'skin') {
+      v = 0.9 + n1[k] * 0.06 + n2[k] * 0.04 - (rnd() < 0.015 ? 0.06 : 0);
+    } else if (kind === 'hair') {
+      v = strands[x] * (0.9 + 0.1 * Math.sin(y * 0.06 + x * 0.3)) * (0.92 + n1[k] * 0.08);
+    } else if (kind === 'leather') {
+      v = 0.8 + n1[k] * 0.12 + n2[k] * 0.08 - (Math.abs(n2[k] - 0.5) < 0.015 ? 0.15 : 0);
+    } else {
+      v = 0.62 + 0.38 * strands[(x + Math.floor(y / 10) * 37) % S] * (0.85 + n1[k] * 0.15);
+    }
+    v = Math.max(0, Math.min(1, v)) * 255; d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = v; d[k * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4;
+  t.repeat.set(...({ cloth: [6, 6], skin: [3, 3], hair: [5, 1], leather: [3, 3], fur: [6, 3] }[kind]));
+  return (TEX[kind] = t);
+}
+function texturedMat(kind, extra = {}) {
+  const t = surfaceTex(kind);
+  const base = { cloth: { roughness: 0.92, bumpScale: 1.6 }, skin: { roughness: 0.55, bumpScale: 0.5 }, hair: { roughness: 0.5, bumpScale: 2.2 }, leather: { roughness: 0.48, bumpScale: 1.2, metalness: 0.05 }, fur: { roughness: 0.95, bumpScale: 2.4 } }[kind];
+  return new THREE.MeshStandardMaterial({ vertexColors: true, map: t, bumpMap: t, ...base, ...extra });
+}
+
+// opts.mats: {name: material}, opts.cat(color) -> name. Parts are sorted and grouped by material (one draw call each).
+function buildSkinned(boneDefs, parts, opts = {}) {
   const index = {}; boneDefs.forEach(([n], i) => index[n] = i);
   const geos = [], col = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   for (const [geo, bone, color, pos, rot, scl] of parts) {
@@ -40,10 +88,18 @@ function buildSkinned(boneDefs, parts) {
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
     geos.push(geo);
   }
-  const geo = mergeGeometries(geos);
+  const cats = opts.mats ? Object.keys(opts.mats) : null;
+  const tagged = geos.map((g, i) => ({ g, c: cats ? Math.max(0, cats.indexOf(opts.cat(parts[i][2]))) : 0 }));
+  if (cats) tagged.sort((a, b) => a.c - b.c);
+  const geo = mergeGeometries(tagged.map(t => t.g), !!cats);
+  if (cats) {
+    const groups = [];
+    geo.groups.forEach((gr, i) => { const c = tagged[i].c, last = groups[groups.length - 1]; if (last && last.materialIndex === c && last.start + last.count === gr.start) last.count += gr.count; else groups.push({ start: gr.start, count: gr.count, materialIndex: c }); });
+    geo.clearGroups(); groups.forEach(g => geo.addGroup(g.start, g.count, g.materialIndex));
+  }
   const bones = {}, list = [];
   for (const [n, p, pos] of boneDefs) { const b = new THREE.Bone(); b.name = n; b.position.set(...pos); if (p) bones[p].add(b); bones[n] = b; list.push(b); }
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02 });
+  const mat = cats ? cats.map(k => opts.mats[k]) : (opts.mat || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02 }));
   const mesh = new THREE.SkinnedMesh(geo, mat);
   mesh.add(bones.root); bones.root.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(list));
@@ -66,6 +122,8 @@ export class Humanoid {
     const L = { skin: '#c68a5a', hair: '#3b2414', shirt: '#2f5d3a', pants: '#3b3326', boot: '#2a1d13', belt: '#17110c', eye: '#141414', ...look };
     const skinDark = new THREE.Color(L.skin).multiplyScalar(0.85).getStyle();
     const sleeve = L.sleeves ? L.shirt : L.skin;
+    const shirtDark = new THREE.Color(L.shirt).multiplyScalar(0.68).getStyle(), pantsDark = new THREE.Color(L.pants).multiplyScalar(0.75).getStyle();
+    const lip = new THREE.Color(L.skin).lerp(new THREE.Color('#8a3a34'), 0.45).getStyle(), sole = '#120d08';
     const S = (r, w = 16, h = 12, ...a) => new THREE.SphereGeometry(r, w, h, ...a);
     const C = (r, l, rs = 14) => new THREE.CapsuleGeometry(r, l, 6, rs);
     const Cy = (a, b, h, s = 16) => new THREE.CylinderGeometry(a, b, h, s);
@@ -76,13 +134,19 @@ export class Humanoid {
       [C(0.14, 0.12, 18), 'spine', L.shirt, [0, 1.17, 0], null, [1.05, 1, 0.78]],
       [C(0.165, 0.16, 20), 'chest', L.shirt, [0, 1.38, 0], null, [1.18, 1, 0.8]],
       [S(0.072, 14, 10), 'chest', L.shirt, [0.19, 1.48, 0]], [S(0.072, 14, 10), 'chest', L.shirt, [-0.19, 1.48, 0]],
-      [Cy(0.07, 0.09, 0.05, 18), 'chest', new THREE.Color(L.shirt).multiplyScalar(0.7).getStyle(), [0, 1.53, 0]],
+      [new THREE.TorusGeometry(0.075, 0.024, 8, 22), 'chest', shirtDark, [0, 1.535, 0.005], [PI / 2, 0, 0], [1.1, 0.95, 1]],
+      [C(0.006, 0.2, 6), 'chest', shirtDark, [0, 1.37, 0.134]], [C(0.006, 0.09, 6), 'spine', shirtDark, [0, 1.17, 0.11]],
+      [S(0.042, 10, 8), 'chest', shirtDark, [0.085, 1.42, 0.124], null, [1, 0.8, 0.25]], [S(0.042, 10, 8), 'chest', shirtDark, [-0.085, 1.42, 0.124], null, [1, 0.8, 0.25]],
+      [S(0.05, 10, 8), 'hips', pantsDark, [0.13, 0.93, 0.07], null, [0.7, 1, 0.3]], [S(0.05, 10, 8), 'hips', pantsDark, [-0.13, 0.93, 0.07], null, [0.7, 1, 0.3]],
       [Cy(0.05, 0.058, 0.14, 12), 'neck', L.skin, [0, 1.58, 0]],
       [S(0.115, 24, 18), 'head', L.skin, [0, 1.75, 0.005], null, [0.93, 1.08, 1]],
       [S(0.022, 8, 6), 'head', skinDark, [0, 1.735, 0.112], null, [1, 1.3, 1]],
-      [S(0.017, 8, 6), 'head', L.eye, [0.042, 1.765, 0.098]], [S(0.017, 8, 6), 'head', L.eye, [-0.042, 1.765, 0.098]],
+      [S(0.02, 10, 8), 'head', '#efeae0', [0.042, 1.765, 0.097]], [S(0.02, 10, 8), 'head', '#efeae0', [-0.042, 1.765, 0.097]],
+      [S(0.011, 8, 6), 'head', L.eye, [0.042, 1.765, 0.114]], [S(0.011, 8, 6), 'head', L.eye, [-0.042, 1.765, 0.114]],
+      [C(0.008, 0.032, 6), 'head', L.hair, [0.043, 1.792, 0.106], [0, 0, PI / 2 - 0.15]], [C(0.008, 0.032, 6), 'head', L.hair, [-0.043, 1.792, 0.106], [0, 0, PI / 2 + 0.15]],
       [S(0.03, 8, 6), 'head', skinDark, [0.108, 1.75, 0], null, [0.5, 1, 0.8]], [S(0.03, 8, 6), 'head', skinDark, [-0.108, 1.75, 0], null, [0.5, 1, 0.8]],
-      [S(0.03, 8, 6), 'head', new THREE.Color(L.skin).multiplyScalar(0.72).getStyle(), [0, 1.695, 0.1], null, [1.2, 0.25, 0.5]],
+      [C(0.007, 0.03, 6), 'head', lip, [0, 1.697, 0.104], [0, 0, PI / 2]],
+      [S(0.04, 10, 8), 'head', L.skin, [0, 1.676, 0.07], null, [1.1, 0.7, 0.9]],
     ];
     // hair
     const cap = (t = 0.52) => S(0.124, 22, 12, 0, PI * 2, 0, PI * t);
@@ -98,6 +162,8 @@ export class Humanoid {
       parts.push([C(0.047, 0.17), 'el' + s, sleeve, [x, 1.07, 0]]);
       parts.push([Cy(0.05, 0.05, 0.05, 12), 'el' + s, '#3a2a1c', [x, 0.99, 0]]);
       parts.push([S(0.05, 12, 10), 'ha' + s, L.skin, [x, 0.905, 0.005], null, [0.75, 1.15, 0.6]]);
+      parts.push([C(0.014, 0.03, 6), 'ha' + s, L.skin, [x + (x > 0 ? -0.03 : 0.03), 0.92, 0.03], [0.5, 0, 0]]);
+      if (L.sleeves) parts.push([new THREE.TorusGeometry(0.048, 0.01, 6, 16), 'el' + s, shirtDark, [x, 1.0, 0], [PI / 2, 0, 0]]);
     }
     // legs
     for (const [s, x] of [['L', 0.1], ['R', -0.1]]) {
@@ -106,9 +172,14 @@ export class Humanoid {
       parts.push([C(0.062, 0.26), 'kn' + s, L.pants, [x, 0.3, 0]]);
       parts.push([Cy(0.07, 0.066, 0.16, 14), 'kn' + s, L.boot, [x, 0.16, 0]]);
       parts.push([C(0.062, 0.14), 'ft' + s, L.boot, [x, 0.065, 0.045], [PI / 2, 0, 0], [1, 1, 0.8]]);
+      parts.push([C(0.066, 0.15), 'ft' + s, sole, [x, 0.028, 0.045], [PI / 2, 0, 0], [1.05, 1, 0.4]]);
+      parts.push([new THREE.TorusGeometry(0.069, 0.01, 6, 16), 'kn' + s, sole, [x, 0.235, 0], [PI / 2, 0, 0]]);
     }
-    const { mesh, bones, mat } = buildSkinned(BONES, parts);
-    this.mesh = mesh; this.b = bones; this.mat = mat;
+    const catOf = {}; for (const c of [L.skin, skinDark, lip]) catOf[c] = 'skin'; catOf[L.hair] = 'hair';
+    for (const c of [L.boot, L.belt, '#3a2a1c', '#a88a3c', sole]) catOf[c] = 'leather'; for (const c of [L.eye, '#efeae0']) catOf[c] = 'eye';
+    const mats = { cloth: texturedMat('cloth'), skin: texturedMat('skin'), hair: texturedMat('hair'), leather: texturedMat('leather'), eye: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12 }) };
+    const { mesh, bones, mat } = buildSkinned(BONES, parts, { mats, cat: (c) => catOf[c] || 'cloth' });
+    this.mesh = mesh; this.b = bones; this.mats = mat;
     this.obj = new THREE.Group(); this.obj.add(mesh);
     this.gripR = new THREE.Group(); this.gripR.position.set(0, -0.05, 0.01); this.gripR.rotation.x = PI / 2; bones.haR.add(this.gripR);
     this.gripL = new THREE.Group(); this.gripL.position.set(0, -0.05, 0.01); bones.haL.add(this.gripL);
@@ -211,24 +282,56 @@ export class Humanoid {
     if (s.channel) { const k = Math.sin(this.t * 8) * 0.15; T.shR[0] = -1.1 + k; T.elR[0] = -1.6; T.shL[0] = -0.9 - k; T.elL[0] = -1.5; T.head[0] = 0.35; }
     // attacks
     const a = s.action, p = s.actionT || 0;
-    if (a === 'slash' || a === 'heavy') {
-      const two = a === 'heavy';
+    const twoH = WEAPONS[this.weaponType]?.twoHand;
+    const follow = () => { T.shL[0] = T.shR[0] + 0.25; T.shL[1] = -0.5; T.shL[2] = -0.3; T.elL[0] = T.elR[0] - 0.2; };
+    if (a === 'slash' || a === 'heavy') { // diagonal cut from high right to low left
       T.shR[0] = kf(p, [[0, -0.5], [0.35, -2.7], [0.55, -0.4], [1, -0.5]]);
       T.shR[2] = kf(p, [[0, -0.1], [0.35, -0.6], [0.55, 0.55], [1, -0.1]]);
       T.elR[0] = kf(p, [[0, -0.6], [0.35, -1.3], [0.55, -0.15], [1, -0.6]]);
       T.spine[1] = kf(p, [[0, 0], [0.35, 0.45], [0.55, -0.5], [1, 0]]);
       T.spine[0] += kf(p, [[0, 0], [0.35, -0.1], [0.55, 0.3], [1, 0]]);
-      if (two) { T.shL[0] = T.shR[0] + 0.2; T.shL[2] = -0.3; T.elL[0] = T.elR[0] - 0.2; T.shL[1] = -0.5; }
-    } else if (a === 'thrust' || a === 'stab') {
-      const k = a === 'stab' ? 0.8 : 1;
-      T.shR[0] = kf(p, [[0, -0.6], [0.3, -0.9 * k], [0.5, -1.55], [1, -0.6]]);
+      if (a === 'heavy' || twoH) follow();
+    } else if (a === 'overhead') { // straight vertical chop
+      T.shR[0] = kf(p, [[0, -0.6], [0.38, -3.0], [0.56, -0.55], [1, -0.6]]);
+      T.shR[2] = kf(p, [[0, -0.1], [0.38, -0.15], [0.56, 0.08], [1, -0.1]]);
+      T.elR[0] = kf(p, [[0, -0.6], [0.38, -1.75], [0.56, -0.1], [1, -0.6]]);
+      T.spine[0] += kf(p, [[0, 0], [0.38, -0.2], [0.56, 0.45], [1, 0]]);
+      T.head[0] += kf(p, [[0, 0], [0.38, -0.15], [0.56, 0.2], [1, 0]]);
+      hipY -= kf(p, [[0, 0], [0.56, 0.08], [1, 0]]);
+      if (twoH) follow();
+    } else if (a === 'slashSide' || a === 'heavySide') { // horizontal sweep from the right
+      T.shR[0] = kf(p, [[0, -0.7], [0.35, -1.35], [0.58, -1.35], [1, -0.7]]);
+      T.shR[2] = kf(p, [[0, -0.1], [0.35, -1.25], [0.58, 0.75], [1, -0.1]]);
+      T.shR[1] = kf(p, [[0, 0], [0.35, 0.5], [0.58, -0.4], [1, 0]]);
+      T.elR[0] = kf(p, [[0, -0.6], [0.35, -1.1], [0.58, -0.15], [1, -0.6]]);
+      T.elR[1] = kf(p, [[0, 0], [0.3, -1.3], [0.62, -1.3], [1, 0]]);
+      T.spine[1] = kf(p, [[0, 0], [0.35, 0.75], [0.58, -0.75], [1, 0]]);
+      T.chest[1] = kf(p, [[0, 0], [0.35, 0.25], [0.58, -0.3], [1, 0]]);
+      if (a === 'heavySide' || twoH) follow();
+    } else if (a === 'slashUp') { // rising backhand
+      T.shR[0] = kf(p, [[0, -0.5], [0.32, -0.1], [0.55, -2.3], [1, -0.5]]);
+      T.shR[2] = kf(p, [[0, -0.1], [0.32, 0.6], [0.55, -0.7], [1, -0.1]]);
+      T.elR[0] = kf(p, [[0, -0.6], [0.32, -1.3], [0.55, -0.2], [1, -0.6]]);
+      T.spine[1] = kf(p, [[0, 0], [0.32, -0.55], [0.55, 0.5], [1, 0]]);
+      T.spine[0] += kf(p, [[0, 0], [0.32, 0.3], [0.55, -0.1], [1, 0]]);
+      if (twoH) follow();
+    } else if (a === 'thrust' || a === 'stab' || a === 'thrustHigh' || a === 'stabLow') {
+      const k = a === 'stab' || a === 'stabLow' ? 0.8 : 1, hi = a === 'thrustHigh', lo = a === 'stabLow';
+      T.shR[0] = kf(p, [[0, -0.6], [0.3, -0.9 * k], [0.5, hi ? -1.95 : lo ? -1.0 : -1.55], [1, -0.6]]);
       T.elR[0] = kf(p, [[0, -1.0], [0.3, -2.0], [0.5, -0.05], [1, -1.0]]);
       T.spine[1] = kf(p, [[0, 0], [0.3, 0.35], [0.5, -0.35], [1, 0]]);
-      if (WEAPONS[this.weaponType]?.twoHand) { T.shL[0] = T.shR[0] + 0.3; T.elL[0] = -0.9; T.shL[1] = -0.5; }
+      if (lo) { T.spine[0] += kf(p, [[0, 0], [0.5, 0.35], [1, 0]]); hipY -= kf(p, [[0, 0], [0.5, 0.15], [1, 0]]); T.thL[0] -= kf(p, [[0, 0], [0.5, 0.5], [1, 0]]); T.knL[0] += kf(p, [[0, 0], [0.5, 0.6], [1, 0]]); }
+      if (hi) { T.spine[0] += kf(p, [[0, 0], [0.5, -0.15], [1, 0]]); T.thR[0] += kf(p, [[0, 0], [0.5, 0.4], [1, 0]]); }
+      if (twoH) { T.shL[0] = T.shR[0] + 0.3; T.elL[0] = -0.9; T.shL[1] = -0.5; }
     } else if (a === 'punch') {
       T.shR[0] = kf(p, [[0, -0.7], [0.3, -0.9], [0.5, -1.55], [1, -0.7]]);
       T.elR[0] = kf(p, [[0, -2.0], [0.3, -2.2], [0.5, -0.1], [1, -2.0]]);
       T.shL[0] = -0.8; T.elL[0] = -2.0; T.spine[1] = kf(p, [[0, 0], [0.3, 0.3], [0.5, -0.4], [1, 0]]);
+    } else if (a === 'hook') {
+      T.shR[0] = kf(p, [[0, -0.8], [0.3, -1.25], [0.5, -1.3], [1, -0.8]]);
+      T.shR[2] = kf(p, [[0, -0.2], [0.3, -1.1], [0.5, 0.5], [1, -0.2]]);
+      T.elR[0] = -1.7; T.shL[0] = -0.8; T.elL[0] = -2.0;
+      T.spine[1] = kf(p, [[0, 0], [0.3, 0.5], [0.5, -0.6], [1, 0]]);
     } else if (a === 'throw') {
       T.shR[0] = kf(p, [[0, -1.0], [0.35, -2.9], [0.55, -0.9], [1, -0.6]]);
       T.elR[0] = kf(p, [[0, -0.6], [0.35, -1.5], [0.55, -0.1], [1, -0.6]]);
@@ -261,7 +364,7 @@ export class Humanoid {
       b.root.rotation.x = 0; b.root.rotation.z += (Math.PI / 2 - b.root.rotation.z) * Math.min(1, dt * 4); b.root.position.y = 0.17; b.root.position.x = 0.0;
     } else { b.root.rotation.x = 0; b.root.rotation.z *= 0.8; b.root.position.y = 0; }
     // weapon swing alignment for one-handed bows held in left hand
-    if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); this.mat.emissive.setRGB(this.flash * 0.6, 0, 0); }
+    if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); for (const m of this.mats) m.emissive.setRGB(this.flash * 0.6, 0, 0); }
   }
 }
 
@@ -300,9 +403,8 @@ export class Mutt {
       parts.push([C(0.05, 0.26), n + 'k', fur2, [x, 0.22, z]]);
       parts.push([S(0.06, 10, 8), n + 'k', '#1a1512', [x, 0.05, z + 0.04], null, [1, 0.6, 1.4]]);
     }
-    const { mesh, bones, mat } = buildSkinned(MUTT_BONES, parts);
-    mat.roughness = 0.95;
-    this.mesh = mesh; this.b = bones; this.mat = mat;
+    const { mesh, bones, mat } = buildSkinned(MUTT_BONES, parts, { mat: texturedMat('fur') });
+    this.mesh = mesh; this.b = bones; this.mats = [mat];
     this.obj = new THREE.Group(); this.obj.add(mesh); this.obj.scale.set(...K.scale);
     const eyeMat = K.eyes ? new THREE.MeshStandardMaterial({ color: 0x000000, emissive: K.eyes, emissiveIntensity: 3 }) : new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.2 });
     for (const x of [0.07, -0.07]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), eyeMat); e.position.set(x, 0.12, 0.22); bones.head.add(e); }
@@ -332,7 +434,7 @@ export class Mutt {
     const atk = s.attackT > 0 ? Math.sin(clamp(s.attackT, 0, 1) * PI) : 0;
     b.neck.rotation.x = 0.1 + atk * 0.5 - (sp < 0.5 ? Math.sin(this.t) * 0.05 : 0); b.head.rotation.x = -atk * 0.4;
     if (s.dead) { const d = clamp(s.deadT / 0.5, 0, 1); b.root.rotation.z = PI / 2 * d; b.root.position.y = 0.2 * d; }
-    if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); this.mat.emissive.setRGB(this.flash * 0.6, 0, 0); }
+    if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); for (const m of this.mats) m.emissive.setRGB(this.flash * 0.6, 0, 0); }
   }
 }
 
