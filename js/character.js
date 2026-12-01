@@ -119,6 +119,30 @@ export class Humanoid {
     this.phase = 0; this.t = 0; this.weapon = null; this.flash = 0;
     this.cur = {}; for (const n in bones) this.cur[n] = [0, 0, 0];
   }
+  setArmor(body, helmet) {
+    if (this.armorKey === `${body}|${helmet}`) return;
+    this.armorKey = `${body}|${helmet}`;
+    if (this.vest) { this.vest.parent.remove(this.vest); this.vest = null; }
+    if (this.helm) { this.helm.parent.remove(this.helm); this.helm = null; }
+    if (body) {
+      const scale = body === 'scale';
+      const mat = new THREE.MeshStandardMaterial(scale ? { color: 0x8a9096, metalness: 0.75, roughness: 0.4 } : { color: 0x6b4426, roughness: 0.8 });
+      const g = new THREE.Group();
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.176, 0.26, 6, 18), mat); torso.scale.set(1.2, 1, 0.86); torso.position.y = -0.02; g.add(torso);
+      for (const s of [1, -1]) { const pad = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), mat); pad.position.set(s * 0.2, 0.16, 0); pad.rotation.z = -s * 0.5; g.add(pad); }
+      if (scale) for (let r = 0; r < 4; r++) { const band = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.008, 6, 24), mat); band.scale.set(1.04, 0.86, 1); band.rotation.x = Math.PI / 2; band.position.y = -0.14 + r * 0.08; g.add(band); }
+      g.position.set(0, 0.05, 0); g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      this.b.chest.add(g); this.vest = g;
+    }
+    if (helmet) {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x80868c, metalness: 0.8, roughness: 0.35 });
+      const g = new THREE.Group();
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.132, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), mat); dome.scale.set(0.98, 1.08, 1.08); g.add(dome);
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.08, 0.015), mat); nose.position.set(0, -0.04, 0.135); g.add(nose);
+      g.position.set(0, 0.1, -0.005); g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      this.b.head.add(g); this.helm = g;
+    }
+  }
   setWeapon(type) {
     if (this.weaponType === type) return;
     this.weaponType = type;
@@ -213,8 +237,18 @@ export class Humanoid {
     } else if (a === 'reload') {
       T.shR[0] = -0.9; T.elR[0] = -1.6 + Math.sin(p * PI * 2) * 0.4; T.shL[0] = -0.8; T.elL[0] = -0.6; T.head[0] = 0.4;
     }
+    // climbing a trunk / perched on a branch / sleeping
+    if (s.climb) {
+      const k = Math.sin(this.t * 6) * (s.climbMove ? 1 : 0.15);
+      hipY = 0.98; T.shL[0] = -2.7 + k * 0.4; T.shR[0] = -2.7 - k * 0.4; T.elL[0] = -0.5; T.elR[0] = -0.5;
+      T.thL[0] = -0.9 - k * 0.4; T.thR[0] = -0.9 + k * 0.4; T.knL[0] = 1.3; T.knR[0] = 1.3; T.spine[0] = 0.1;
+    } else if (s.perch) {
+      hipY = 0.98; T.thL[0] = -1.45; T.thR[0] = -1.45; T.knL[0] = 1.35; T.knR[0] = 1.35; T.thL[2] = 0.15; T.thR[2] = -0.15;
+      if (!s.aiming) { T.shL[0] = -0.4; T.shR[0] = -0.4; T.elL[0] = -0.8; T.elR[0] = -0.8; }
+    }
+    if (s.sleep) { T.head[0] = 0.6; T.shL[0] = -0.6; T.shR[0] = -0.6; T.elL[0] = -1.6; T.elR[0] = -1.6; if (!s.perch) { T.thL[0] = -1.0; T.thR[0] = -0.9; T.knL[0] = 1.5; T.knR[0] = 1.4; } }
     // aim pitch for chest/head
-    if (!s.dead) { T.chest[0] += -pitch * 0.25; T.head[0] += -pitch * 0.35; }
+    if (!s.dead && !s.sleep) { T.chest[0] += -pitch * 0.25; T.head[0] += -pitch * 0.35; }
     // death
     const r = 1 - Math.exp(-dt * (a ? 22 : 13));
     for (const n in T) { const c = this.cur[n], t = T[n]; c[0] += (t[0] - c[0]) * r; c[1] += (t[1] - c[1]) * r; c[2] += (t[2] - c[2]) * r; b[n].rotation.set(c[0], c[1], c[2]); }
@@ -223,7 +257,9 @@ export class Humanoid {
       const d = clamp((s.deadT || 0) / 0.7, 0, 1), e = d * d;
       b.root.rotation.x = -PI / 2 * e; b.root.position.y = 0.1 * e;
       b.shL.rotation.z = 1.2 * e; b.shR.rotation.z = -1.2 * e; b.thL.rotation.x = -0.2; b.knL.rotation.x = 0.3;
-    } else { b.root.rotation.x = 0; b.root.position.y = 0; }
+    } else if (s.sleep && !s.perch) {
+      b.root.rotation.x = 0; b.root.rotation.z += (Math.PI / 2 - b.root.rotation.z) * Math.min(1, dt * 4); b.root.position.y = 0.17; b.root.position.x = 0.0;
+    } else { b.root.rotation.x = 0; b.root.rotation.z *= 0.8; b.root.position.y = 0; }
     // weapon swing alignment for one-handed bows held in left hand
     if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); this.mat.emissive.setRGB(this.flash * 0.6, 0, 0); }
   }
@@ -235,9 +271,16 @@ const MUTT_BONES = [
   ['fl', 'body', [0.17, -0.08, 0.36]], ['flk', 'fl', [0, -0.33, 0]], ['fr', 'body', [-0.17, -0.08, 0.36]], ['frk', 'fr', [0, -0.33, 0]],
   ['bl', 'body', [0.17, -0.06, -0.38]], ['blk', 'bl', [0, -0.33, 0]], ['br', 'body', [-0.17, -0.06, -0.38]], ['brk', 'br', [0, -0.33, 0]],
 ];
+export const BEAST_KINDS = {
+  wolf: { fur: '#2a2420', fur2: '#4a3e33', belly: '#5b4b3d', scale: [1.15, 1.15, 1.15], eyes: 0xff3010 },
+  herder: { fur: '#7d7a74', fur2: '#a9a49b', belly: '#5e5a54', scale: [1.55, 1.55, 1.55], eyes: 0x8dff3a },
+  deer: { fur: '#8a5a32', fur2: '#a7744a', belly: '#e3d2b8', scale: [1.0, 1.3, 1.15], antlers: true },
+  boar: { fur: '#3a2c22', fur2: '#4b3a2d', belly: '#5a4a3c', scale: [1.15, 0.85, 1.05], tusks: true },
+};
 export class Mutt {
-  constructor() {
-    const fur = '#2a2420', fur2 = '#4a3e33', belly = '#5b4b3d';
+  constructor(kind = 'wolf') {
+    const K = BEAST_KINDS[kind] || BEAST_KINDS.wolf;
+    const fur = K.fur, fur2 = K.fur2, belly = K.belly;
     const S = (r, w = 14, h = 10) => new THREE.SphereGeometry(r, w, h);
     const C = (r, l) => new THREE.CapsuleGeometry(r, l, 6, 12);
     const parts = [
@@ -260,9 +303,20 @@ export class Mutt {
     const { mesh, bones, mat } = buildSkinned(MUTT_BONES, parts);
     mat.roughness = 0.95;
     this.mesh = mesh; this.b = bones; this.mat = mat;
-    this.obj = new THREE.Group(); this.obj.add(mesh); this.obj.scale.setScalar(1.15);
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3010, emissiveIntensity: 3 });
+    this.obj = new THREE.Group(); this.obj.add(mesh); this.obj.scale.set(...K.scale);
+    const eyeMat = K.eyes ? new THREE.MeshStandardMaterial({ color: 0x000000, emissive: K.eyes, emissiveIntensity: 3 }) : new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.2 });
     for (const x of [0.07, -0.07]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), eyeMat); e.position.set(x, 0.12, 0.22); bones.head.add(e); }
+    if (K.antlers) {
+      const am = new THREE.MeshStandardMaterial({ color: 0xd8c8a8, roughness: 0.7 });
+      for (const s of [1, -1]) {
+        const main = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.025, 0.45, 6), am); main.position.set(s * 0.08, 0.32, 0.02); main.rotation.set(-0.3, 0, -s * 0.45); bones.head.add(main);
+        for (let k = 0; k < 2; k++) { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.017, 0.2, 5), am); t.position.set(s * (0.13 + k * 0.05), 0.4 + k * 0.1, 0.1); t.rotation.set(0.6, 0, -s * 0.2); bones.head.add(t); }
+      }
+    }
+    if (K.tusks) {
+      const tm = new THREE.MeshStandardMaterial({ color: 0xeae2cc, roughness: 0.5 });
+      for (const s of [1, -1]) { const t = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.12, 6), tm); t.position.set(s * 0.06, 0.0, 0.33); t.rotation.set(-0.6, 0, s * 0.4); bones.head.add(t); }
+    }
     this.phase = 0; this.t = 0; this.flash = 0;
   }
   update(dt, s) {

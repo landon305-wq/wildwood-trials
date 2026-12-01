@@ -49,6 +49,7 @@ export class AudioEngine {
     this.ambienceTick();
   }
   playBeat(b, t, spb) {
+    if (this.mode !== 'menu') return; // in-match: no music, only the sounds of the arena
     const bar = Math.floor(b / 4) % 8, beat = b % 4;
     const CH = [[50, 53, 57], [46, 50, 53], [53, 57, 60], [48, 52, 55], [50, 53, 57], [46, 50, 53], [55, 58, 62], [57, 61, 64]];
     const BASS = [38, 34, 41, 36, 38, 34, 43, 45];
@@ -188,6 +189,44 @@ export class AudioEngine {
     o.type = type; o.frequency.setValueAtTime(f1, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
     o.connect(g); g.connect(dest); this.env(g, t, a, vol, dur * 0.2, dur * 0.8); o.start(t); o.stop(t + dur + 0.05);
   }
+  // Formant-synthesized human voice. kind: grunt | pain | scream | death | breath. pitch ~0.7 (deep) .. 1.5 (high)
+  voice(kind, pos, pitch = 1) {
+    const ctx = this.ctx; if (!ctx) return;
+    const range = { grunt: 30, pain: 50, scream: 110, death: 90, breath: 14 }[kind] || 40;
+    const sp = this.spatial(pos, range); if (!sp) return;
+    const o = this.out(sp), t = ctx.currentTime, f0 = 125 * pitch;
+    if (kind === 'breath') { this.noise(t, 0.35, 'bandpass', 1100, 0.12, o, 1.5); this.noise(t + 0.45, 0.4, 'bandpass', 800, 0.1, o, 1.5); return; }
+    const P = {
+      grunt: { dur: 0.16, f: [f0 * 1.05, f0 * 0.8], form: [520, 1050, 2400], vol: 0.22, vib: 0 },
+      pain: { dur: 0.38, f: [f0 * 1.6, f0 * 1.0], form: [760, 1200, 2700], vol: 0.3, vib: 4 },
+      scream: { dur: 1.25, f: [f0 * 2.3, f0 * 2.9, f0 * 1.9], form: [900, 1400, 3000], vol: 0.42, vib: 12 },
+      death: { dur: 1.1, f: [f0 * 2.0, f0 * 0.7], form: [700, 1150, 2600], vol: 0.38, vib: 8 },
+    }[kind];
+    const src = ctx.createOscillator(); src.type = 'sawtooth';
+    src.frequency.setValueAtTime(P.f[0], t);
+    if (P.f.length === 3) { src.frequency.linearRampToValueAtTime(P.f[1], t + P.dur * 0.35); src.frequency.exponentialRampToValueAtTime(P.f[2], t + P.dur); }
+    else src.frequency.exponentialRampToValueAtTime(P.f[1], t + P.dur);
+    if (P.vib) { const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 5.5 + Math.random() * 2; lg.gain.value = P.vib; l.connect(lg); lg.connect(src.detune); l.start(t); l.stop(t + P.dur + 0.1); }
+    const g = ctx.createGain(); this.env(g, t, 0.03, P.vol, P.dur * 0.55, P.dur * 0.45);
+    const breathy = ctx.createBufferSource(); breathy.buffer = this.noiseBuf; const bg = ctx.createGain(); bg.gain.value = 0.25; breathy.connect(bg);
+    for (const [i, f] of P.form.entries()) {
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * (0.9 + pitch * 0.1); bp.Q.value = 6 + i * 2;
+      const fg = ctx.createGain(); fg.gain.value = [1, 0.6, 0.25][i];
+      src.connect(bp); bg.connect(bp); bp.connect(fg); fg.connect(g);
+    }
+    g.connect(o); if (kind === 'scream' || kind === 'death') g.connect(this.verbIn);
+    src.start(t); src.stop(t + P.dur + 0.1); breathy.start(t, Math.random()); breathy.stop(t + P.dur + 0.1);
+  }
+  howl(pos) {
+    const ctx = this.ctx; if (!ctx) return;
+    const sp = this.spatial(pos, 260); if (!sp) return;
+    const o = this.out(sp), t = ctx.currentTime;
+    for (const [f, d] of [[1, 0], [1.5, 0.02]]) {
+      const s = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter(); s.type = 'sawtooth'; lp.type = 'lowpass'; lp.frequency.value = 1400;
+      s.frequency.setValueAtTime(260 * f, t + d); s.frequency.linearRampToValueAtTime(560 * f, t + 0.6); s.frequency.linearRampToValueAtTime(520 * f, t + 1.8); s.frequency.exponentialRampToValueAtTime(300 * f, t + 2.6);
+      s.connect(lp); lp.connect(g); g.connect(o); g.connect(this.verbIn); this.env(g, t, 0.3, f === 1 ? 0.22 : 0.06, 1.5, 0.8); s.start(t); s.stop(t + 2.8);
+    }
+  }
   play(name, pos = null, vol = 1) {
     const ctx = this.ctx; if (!ctx) return;
     const sp = this.spatial(pos, name === 'cannon' || name === 'gong' ? 1e9 : name === 'bow' ? 80 : 55); if (!sp) return;
@@ -221,6 +260,11 @@ export class AudioEngine {
       case 'bandage': this.noise(t, 0.5, 'bandpass', 3000, 0.15, o, 0.5); break;
       case 'crate': this.tone(t, 'triangle', 140, 90, 0.2, 0.3, o); this.noise(t, 0.2, 'lowpass', 700, 0.4, o); break;
       case 'break': this.noise(t, 0.12, 'highpass', 1500, 0.6, o); this.tone(t, 'square', 300, 120, 0.12, 0.2, o); break;
+      case 'armor': this.tone(t, 'square', 420, 300, 0.08, 0.15, o); this.noise(t, 0.08, 'bandpass', 2500, 0.3, o, 2); break;
+      case 'climb': this.noise(t, 0.12, 'bandpass', 900, 0.15, o, 1.2); break;
+      case 'ignite': this.noise(t, 0.6, 'bandpass', 600, 0.3, o, 0.8, 2000); break;
+      case 'deer': this.tone(t, 'sawtooth', 500, 300, 0.3, 0.08, o); break;
+      case 'boar': this.tone(t, 'sawtooth', 120, 90, 0.4, 0.18, o); this.noise(t, 0.4, 'lowpass', 400, 0.3, o); break;
     }
   }
 }

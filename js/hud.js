@@ -1,4 +1,4 @@
-import { WEAPONS, CONSUMABLES, AMMO } from './weapons.js';
+import { WEAPONS, CONSUMABLES, AMMO, ARMOR } from './weapons.js';
 import { HALF, SIZE, PLAY } from './world.js';
 import { smoothstep } from './noise.js';
 
@@ -34,7 +34,7 @@ export class Hud {
       inj: $('injuries'), hotbar: $('hotbar'), pouch: $('pouch'), mini: $('minimap'), zone: $('zoneInfo'), strip: $('compassStrip'),
       hit: $('hitmark'), fx: $('fxOverlay'), inv: $('inventory'), big: $('bigmap'), bigc: $('bigmapCanvas'), chat: $('chatLog'), cross: $('crosshair'),
     };
-    this.bars = ['hp', 'st', 'hu', 'th'].map(k => document.querySelector(`#stats .${k}`));
+    this.bars = ['hp', 'st', 'hu', 'th', 'en'].map(k => document.querySelector(`#stats .${k}`));
     this.map = makeMapCanvas(game.world, 640);
     this.annT = 0; this.subT = 0; this.slow = 0; this.flashA = 0; this.flashC = '255,0,0';
     // compass strip
@@ -76,6 +76,8 @@ export class Hud {
       const poison = self.inj.poison > 0 ? 0.22 : 0;
       ov = `radial-gradient(ellipse at center, transparent 45%, rgba(${this.flashC},${Math.min(0.7, this.flashA + low)}) 100%)`;
       if (poison) ov += `, radial-gradient(ellipse at center, rgba(80,160,40,${poison * 0.5}) 0%, rgba(60,140,20,${poison}) 100%)`;
+      if (self.sleeping) ov = `radial-gradient(ellipse at center, rgba(0,0,8,.72) 0%, rgba(0,0,8,.95) 100%), ` + ov;
+      else if (self.energy < 25) ov += `, radial-gradient(ellipse at center, transparent 35%, rgba(0,0,10,${(25 - self.energy) / 25 * 0.6}) 100%)`;
     }
     this.el.fx.style.background = ov; this.el.fx.style.opacity = ov ? 1 : 0;
     const blur = self.alive ? (self.inj.conc > 0 ? 1.6 : 0) + (self.thirst < 12 ? 0.8 : 0) + (self.inj.infect > 0.5 ? 0.6 : 0) : 0;
@@ -89,7 +91,7 @@ export class Hud {
     const day = Math.floor(g.tod()) + 1, isNight = g.world.dayFactor < 0.3;
     this.el.clock.textContent = `${isNight ? '☾ Night' : '☀ Day'} ${day}`;
     // bars
-    const v = [me.hp, me.stam, me.hunger, me.thirst];
+    const v = [me.hp, me.stam, me.hunger, me.thirst, me.energy];
     this.bars.forEach((b, i) => { b.querySelector('.sbar div').style.width = Math.max(0, v[i]) + '%'; b.classList.toggle('low', v[i] < 25); });
     // injuries
     const I = me.inj, tags = [];
@@ -102,6 +104,8 @@ export class Hud {
     let html = tags.map(t => `<span>${t}</span>`).join('');
     if (I.poison > 0) html += `<span class="p">Poisoned</span>`;
     if (me.inFog) html += `<span class="p">Toxic fog</span>`;
+    if (me.energy < 25) html += `<span class="p">Exhausted</span>`;
+    for (const s of ['body', 'head']) { const A = me.armor[s]; if (A) html += `<span class="a">${ARMOR[A.t].name} ${Math.max(0, Math.round(A.dur / ARMOR[A.t].dur * 100))}%</span>`; }
     this.el.inj.innerHTML = html;
     // hotbar
     this.el.hotbar.innerHTML = me.inv.w.map((w, i) => {
@@ -113,7 +117,8 @@ export class Hud {
     const c = me.inv.c;
     this.el.pouch.innerHTML = [
       ['Q', 'Bandages', c.bandage], ['Q', 'Splints', c.splint], ['Q', 'Medkits', c.medkit],
-      ['F', 'Food', c.bread + c.jerky + c.apple + c.meat], ['G', 'Canteen', me.inv.canteen < 0 ? '—' : me.inv.canteen + '/3'], ['', 'Iodine', c.iodine],
+      ['F', 'Food', c.bread + c.jerky + c.apple + c.meat + c.cooked], ['G', 'Canteen', me.inv.canteen < 0 ? '—' : me.inv.canteen + '/3'], ['', 'Iodine', c.iodine],
+      ['B', 'Campfire', ''], ['Z', 'Sleep', ''],
     ].map(([k, n, v]) => `<div>${k ? `<kbd>${k}</kbd>` : ''}${n} <b>${v}</b></div>`).join('');
     // channel
     const ch = me.channel;
@@ -123,13 +128,16 @@ export class Hud {
     this.el.cross.style.opacity = me === self && self.alive ? 1 : 0;
     // prompt
     const p = self.alive ? g.interactPrompt : null;
-    if (p) { this.el.prompt.style.display = 'block'; this.el.prompt.innerHTML = `<kbd>E</kbd>${p}`; } else this.el.prompt.style.display = 'none';
-    // zone
-    const R = g.zoneR(), d = Math.hypot(me.pos.x, me.pos.z), next = g.nextZone();
+    if (p) { const o = typeof p === 'string' ? { k: 'E', text: p } : p; this.el.prompt.style.display = 'block'; this.el.prompt.innerHTML = `<kbd>${o.k}</kbd>${o.text}`; } else this.el.prompt.style.display = 'none';
+    // isolation (the woods send a herder after tributes who stray too far from everyone)
     let zt = '';
-    if (R < 700) zt = d > R ? `🔥 You are in the fire! Move to the center` : `Fire line ${Math.round(R - d)}m away`;
-    if (next) zt += `${zt ? '<br>' : ''}Fire spreads in ${Math.max(0, Math.ceil(next - g.time))}s`;
+    if (g.time > 0 && me.alive) {
+      const lim = g.isoLimit(), dN = me.dN || 0;
+      zt = dN > lim ? `⚠ Too far from others (${Math.round(dN)}m). Move within ${Math.round(lim)}m` : `Nearest tribute ~${Math.round(dN / 10) * 10}m · limit ${Math.round(lim)}m`;
+      if (me.herder) zt = '🐺 A herder hunts you. Run toward the others!';
+    }
     this.el.zone.innerHTML = zt;
+    this.el.zone.style.color = me.dN > g.isoLimit() ? '#ff9a6a' : '#cfd8c8';
     this.drawMini(me);
     if (!this.el.big.classList.contains('hidden')) this.drawBig(me);
   }
@@ -147,13 +155,8 @@ export class Hud {
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(S / 2, S / 2 - 7); ctx.lineTo(S / 2 + 5, S / 2 + 5); ctx.lineTo(S / 2, S / 2 + 2); ctx.lineTo(S / 2 - 5, S / 2 + 5); ctx.fill();
   }
   drawOverlays(ctx, scale, lw) {
-    const g = this.g, R = g.zoneR(), C = HALF * scale;
-    if (R < 700) {
-      ctx.strokeStyle = 'rgba(255,110,30,.95)'; ctx.lineWidth = 2.5 * lw; ctx.beginPath(); ctx.arc(C, C, R * scale, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = 'rgba(60,15,5,.45)'; ctx.beginPath(); ctx.rect(-50, -50, 800, 800); ctx.arc(C, C, R * scale, 0, Math.PI * 2, true); ctx.fill();
-    }
-    const tgt = g.zoneTarget();
-    if (tgt && tgt < R - 1) { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.setLineDash([4 * lw, 4 * lw]); ctx.lineWidth = 1.5 * lw; ctx.beginPath(); ctx.arc(C, C, tgt * scale, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+    const g = this.g;
+    for (const f of g.fires.values()) { ctx.fillStyle = '#ff9a3a'; ctx.beginPath(); ctx.arc((f.x + HALF) * scale, (f.z + HALF) * scale, 2.5 * lw, 0, Math.PI * 2); ctx.fill(); }
     if (g.fog) { ctx.fillStyle = 'rgba(120,200,60,.35)'; ctx.beginPath(); ctx.arc((g.fog.x + HALF) * scale, (g.fog.z + HALF) * scale, g.fog.r * scale, 0, Math.PI * 2); ctx.fill(); }
     for (const p of g.paras) { ctx.fillStyle = '#dfe5ea'; ctx.beginPath(); ctx.arc((p.x + HALF) * scale, (p.z + HALF) * scale, 3.5 * lw, 0, Math.PI * 2); ctx.fill(); }
   }
@@ -173,7 +176,8 @@ export class Hud {
     const weap = me.inv.w.map((w, i) => `<div class="inv-item" data-sel="${i}"><b>${i + 1}. ${WEAPONS[w.t].name}${w.t === 'tknife' ? ' ×' + w.n : ''}</b><small>${WEAPONS[w.t].desc || 'Bare hands'}</small>${i > 0 ? `<small><a href="#" data-drop="${i}" style="color:#ffb0a0">Drop</a></small>` : ''}</div>`).join('');
     const cons = Object.entries(c).filter(([k, v]) => v > 0 && k !== 'iodine').map(([k, v]) => `<div class="inv-item" data-use="${k}"><b>${CONSUMABLES[k].name} ×${v}</b><small>${CONSUMABLES[k].desc}</small></div>`).join('');
     const can = me.inv.canteen >= 0 ? `<div class="inv-item" data-use="canteen"><b>Canteen ${me.inv.canteen}/3</b><small>Click to drink</small></div>` : '';
-    const ammo = Object.entries(me.inv.ammo).filter(([, v]) => v > 0).map(([k, v]) => `${AMMO[k]}: <b>${v}</b>`).join(' · ');
+    const ammo = Object.entries(me.inv.ammo).filter(([, v]) => v > 0).map(([k, v]) => `${AMMO[k]}: <b>${v}</b>`).join(' · ')
+      + ['body', 'head'].filter(s => me.armor[s]).map(s => ` · ${ARMOR[me.armor[s].t].name} ${Math.round(me.armor[s].dur / ARMOR[me.armor[s].t].dur * 100)}%`).join('');
     el.innerHTML = `<h3>Backpack</h3><div class="inv-grid">${weap}</div><h3 style="margin-top:14px">Supplies</h3><div class="inv-grid">${cons}${can}${c.iodine ? `<div class="inv-item"><b>Iodine ×${c.iodine}</b><small>Purifies drinking water automatically</small></div>` : ''}</div>
       <p class="muted" style="margin:12px 0 0;font-size:13px">${ammo || 'No ammunition'} · Tab to close</p>`;
     el.onclick = (e) => {

@@ -30,13 +30,21 @@ export const CONSUMABLES = {
   bread:   { name: 'Bread', desc: '+40 hunger', time: 1.5, food: 40 },
   jerky:   { name: 'Dried Meat', desc: '+30 hunger', time: 1.5, food: 30 },
   apple:   { name: 'Apple', desc: '+15 hunger, +8 thirst', time: 1.2, food: 15, water: 8 },
-  meat:    { name: 'Raw Rabbit', desc: '+28 hunger (may make you sick)', time: 2, food: 28 },
+  meat:    { name: 'Raw Meat', desc: '+25 hunger (may make you sick). Cook it at a campfire', time: 2, food: 25 },
+  cooked:  { name: 'Cooked Meat', desc: '+40 hunger, safe to eat', time: 1.5, food: 40 },
   canteen: { name: 'Canteen', desc: 'Holds 3 drinks. Refill at water (E)', time: 1 },
   iodine:  { name: 'Iodine Drops', desc: 'Purifies water: no sickness from drinking', time: 0 },
 };
 export const AMMO = { arrow: 'Arrows', stone: 'Stones', dart: 'Poison Darts' };
+// Armor: red = fraction of damage absorbed, dur = damage it can absorb before breaking
+export const ARMOR = {
+  leather: { name: 'Leather Armor', slot: 'body', red: 0.25, dur: 90, slow: 0 },
+  scale:   { name: 'Scale Mail', slot: 'body', red: 0.42, dur: 150, slow: 0.08 },
+  helmet:  { name: 'Iron Helmet', slot: 'head', red: 0.5, dur: 80, slow: 0 },
+};
 
 export function itemLabel(it) {
+  if (it.k === 'r') return ARMOR[it.t].name;
   if (it.k === 'w') return WEAPONS[it.t].name + (it.t === 'tknife' ? ` ×${it.n}` : '');
   if (it.k === 'a') return `${AMMO[it.t]} ×${it.n}`;
   if (it.k === 'p') return 'Supply Pack';
@@ -220,6 +228,11 @@ export function buildItemMesh(it) {
   } else if (it.k === 'a') {
     const t = it.t === 'arrow' ? 'arrowProj' : it.t === 'dart' ? 'dartProj' : 'stoneProj';
     for (let i = 0; i < 3; i++) { const m = buildWeaponMesh(t); m.position.set((i - 1) * 0.05, 0.04, 0); m.rotation.y = i * 0.15; g.add(m); }
+  } else if (it.k === 'r') {
+    const metal = it.t !== 'leather';
+    const m = new THREE.MeshStandardMaterial(metal ? { color: 0x8a9096, metalness: 0.8, roughness: 0.38, envMap: M.steel.envMap } : { color: 0x6b4426, roughness: 0.8 });
+    if (it.t === 'helmet') { g.add(mesh(new THREE.SphereGeometry(0.14, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), m, 0, 0.0)); }
+    else { const v = mesh(new THREE.CapsuleGeometry(0.17, 0.26, 6, 16), m, 0, 0.12, 0, Math.PI / 2); v.scale.set(1.2, 1, 0.45); g.add(v); }
   } else if (it.k === 'p') {
     g.add(mesh(new RoundedBoxGeometry(0.45, 0.5, 0.28, 3, 0.07), M.orange, 0, 0.25));
     g.add(mesh(new RoundedBoxGeometry(0.42, 0.18, 0.3, 3, 0.06), M.green, 0, 0.44));
@@ -233,6 +246,7 @@ export function buildItemMesh(it) {
       case 'jerky': for (let i = 0; i < 3; i++) g.add(mesh(new RoundedBoxGeometry(0.14, 0.015, 0.05, 2, 0.006), M.meat, 0, 0.01 + i * 0.016, (i - 1) * 0.02, 0, i * 0.3)); break;
       case 'apple': g.add(mesh(new THREE.SphereGeometry(0.055, 14, 12), M.red, 0, 0.055)); g.add(mesh(cyl(0.004, 0.004, 0.03), M.dwood, 0, 0.12)); break;
       case 'meat': g.add(mesh(new THREE.SphereGeometry(0.07, 10, 8), M.meat, 0, 0.05)); break;
+      case 'cooked': g.add(mesh(new THREE.SphereGeometry(0.07, 10, 8), M.bread, 0, 0.05)); break;
       case 'canteen': g.add(mesh(cyl(0.1, 0.1, 0.05, 20), M.green, 0, 0.1, 0, Math.PI / 2)); g.add(mesh(cyl(0.02, 0.02, 0.05), M.dsteel, 0, 0.22)); break;
       case 'iodine': g.add(mesh(cyl(0.025, 0.025, 0.08, 12), M.glass, 0, 0.04)); g.add(mesh(cyl(0.012, 0.012, 0.03), M.white, 0, 0.095)); break;
     }

@@ -6,6 +6,10 @@ import { AudioEngine } from './audio.js';
 import { Net } from './net.js';
 import { Game } from './game.js';
 import { rng } from './noise.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const $ = (id) => document.getElementById(id);
 // Pointer-lock requests outside a user gesture reject; swallow those quietly.
@@ -34,7 +38,18 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(app.settings.fov, window.innerWidth / window.innerHeight, 0.15, 9000);
 Object.assign(app, { renderer, scene, camera, audio: new AudioEngine(), net: null });
 app.audio.setVolumes(app.settings.music, app.settings.sfx);
-window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+// post-processing: multisampled HDR target + subtle bloom (high quality only)
+let composer = null;
+if (Q === 2) {
+  const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(window.innerWidth, window.innerHeight);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.35, 0.55, 3.5));
+  composer.addPass(new OutputPass());
+}
+app.renderFrame = () => { if (composer && !app.noPost) composer.render(); else renderer.render(scene, camera); };
+window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); composer?.setSize(window.innerWidth, window.innerHeight); });
 
 // ---------- boot ----------
 let preview = null;
@@ -65,12 +80,27 @@ function buildPreview() {
   scene.add(preview.obj);
 }
 
+// ---------- background ticking ----------
+// Browsers pause requestAnimationFrame in hidden tabs. In online matches that would freeze the
+// whole lobby if the host tabs out, so a worker timer keeps the simulation running (no rendering).
+let bgLast = performance.now(), rafLast = performance.now();
+try {
+  const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50);'], { type: 'text/javascript' })));
+  w.onmessage = () => {
+    const now = performance.now();
+    if (!app.game || !app.net || now - rafLast < 250) return; // frames are still rendering normally
+    const dt = Math.min(0.1, (now - bgLast) / 1000);
+    bgLast = now; app.game.update(dt); clock.getDelta();
+  };
+} catch (e) { }
+
 // ---------- loop ----------
 const clock = new THREE.Clock();
 let menuT = 0;
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.05);
+  bgLast = rafLast = performance.now();
   if (app.game) {
     if (!(app.paused && app.game.mode === 'solo')) app.game.update(dt);
   } else {
@@ -88,7 +118,7 @@ function loop() {
     app.world.updateFire(9999, camera.position);
     window.__wwt = { t: menuT };
   }
-  renderer.render(scene, camera);
+  if (composer && !app.noPost) composer.render(); else renderer.render(scene, camera);
 }
 
 // ---------- panels ----------
@@ -117,15 +147,20 @@ const howToHtml = `<h2>How to Play</h2>
 <kbd>E</kbd><span>Pick up · open crates · eat berries · drink & fill canteen · gather stones · take rabbit meat</span>
 <kbd>Q</kbd><span>Quick-heal (bandage → splint → medkit)</span>
 <kbd>F / G</kbd><span>Eat food / drink from canteen</span>
+<kbd>T</kbd><span>Climb a tree (stand at the trunk). <kbd>W/S</kbd> climb up/down, <kbd>T</kbd> let go. Perched tributes are hard to spot and mutts can't reach them</span>
+<kbd>Z</kbd><span>Sleep / wake. Restores your Rest bar. Safer up a tree or next to a campfire</span>
+<kbd>B</kbd><span>Build a campfire (cook raw meat with <kbd>E</kbd>, sleep better). Its smoke can give you away</span>
 <kbd>X</kbd><span>Drop weapon · <kbd>Tab</kbd> backpack · <kbd>M</kbd> map · <kbd>Enter</kbd> chat · <kbd>Esc</kbd> pause</span>
 </div>
 <h3>Survival</h3>
 <p class="muted">Hunger and thirst drain constantly (faster when sprinting); at zero they hurt you. Low hunger or thirst shrinks your stamina. Eat and drink above 55 to slowly heal.</p>
 <p class="muted"><b>Injuries:</b> blades cause <b>bleeding</b> (bandage it, or it turns into <b>infection</b>). Blunt hits and long falls can <b>break legs</b> (you limp, can't sprint — use a splint). Head hits cause <b>concussion</b> (blurred vision). Arm wounds slow your attacks. Medicine kits cure almost anything.</p>
-<p class="muted"><b>Food:</b> red and blue berries are safe. <b>Dark purple berries are deadly.</b> Raw rabbit and untreated river water can make you sick — iodine purifies water.</p>
-<p class="muted"><b>Combat:</b> head hits deal extra damage, hits from behind deal 35% more, blocking frontal melee costs stamina. Arrows can be recovered from trees and the ground.</p>
+<p class="muted"><b>Rest:</b> your Rest bar drains over time (faster at night away from a fire). When it's low your stamina shrinks and your aim wavers. Sleep to recover, but sleeping tributes are easy prey.</p>
+<p class="muted"><b>Food:</b> red and blue berries are safe. <b>Dark purple berries are deadly.</b> <b>Hunt</b> rabbits, deer and boars (boars fight back!) and butcher them with <kbd>E</kbd>. Raw meat can make you sick, so cook it at a campfire. Untreated river water can also make you sick; iodine purifies it.</p>
+<p class="muted"><b>Combat:</b> head hits deal extra damage, hits from behind deal 35% more, sleeping targets take 50% more. Blocking frontal melee costs stamina. Arrows can be recovered from trees and the ground.</p>
+<p class="muted"><b>Armor:</b> leather armor, scale mail and iron helmets absorb part of each hit and reduce bleeding, until they break. Scale mail slows you a little.</p>
 <h3>The Arena</h3>
-<p class="muted">As time passes the arena pushes tributes together: a <b>ring of fire</b> closes toward the Cornucopia, <b>mutts</b> are released to hunt, a <b>toxic fog</b> rolls through the woods, and a <b>feast</b> lures everyone to the center. Sponsors drop silver parachutes to tributes who impress them.</p>`;
+<p class="muted">All supplies start at the <b>Cornucopia</b>; there are no crates in the woods. The arena won't let you hide forever: <b>stray too far from every other tribute and a herder mutt comes for you</b>, driving you back toward the others. You can fight it, but it's big and it bites hard. Packs of <b>mutts</b> are also released over time, a <b>toxic fog</b> rolls through the woods, and a <b>feast</b> lures everyone to the center. Sponsors drop silver parachutes to tributes who impress them. Listen closely: wounded tributes scream, and everyone nearby can hear it.</p>`;
 function howTo() { panel(howToHtml); }
 
 function settingsPanel(onClose) {
@@ -224,11 +259,11 @@ async function hostLobby() {
       const seed = Math.floor(Math.random() * 1e9);
       const roster = makeRoster(players.map(p => ({ name: p.name, look: p.look, owner: p.peer })), seed);
       for (const p of players) if (p.peer !== 'host') {
-        const mine = roster.find(r => r.owner === p.peer);
+        const mine = roster.find(r => r.owner === p.peer && !r.bot);
         net.send(p.peer, { type: 'start', roster, seed, difficulty: app.settings.difficulty, myId: mine.id });
       }
       net.on('hello', (m, from) => net.send(from, { type: 'reject', reason: 'That match has already started.' }));
-      startGame({ mode: 'host', seed, roster, difficulty: app.settings.difficulty, myId: roster.find(r => r.owner === 'host').id });
+      startGame({ mode: 'host', seed, roster, difficulty: app.settings.difficulty, myId: roster.find(r => r.owner === 'host' && !r.bot).id });
     };
   };
   const broadcastLobby = () => net.broadcast({ type: 'lobby', code, players: players.map(p => ({ name: p.name, host: p.peer === 'host' })) });

@@ -9,12 +9,17 @@ A third-person survival arena game that runs in the browser. 24 tributes (player
 - **24 tributes.** Bots fill every empty spot. They loot the bloodbath or flee, hunt, forage, drink, heal, kite with bows, block, and run from the fire.
 - **Survival systems:** health, stamina, hunger and thirst, plus injuries: bleeding, infection, broken legs, arm wounds, concussion, poison and burns.
 - **16 melee and ranged weapons** (no guns): knife, throwing knives, machete, longsword, sickle, hatchet, battle axe, spear, trident, spiked mace, club, hunting bow, longbow, crossbow, slingshot, blowgun. Head hits, backstabs, blocking, and throwable weapons. Arrows can be recovered.
-- **Arena events that push players together:** a shrinking ring of fire, mutt packs, toxic fog, a feast at the Cornucopia, and sponsor parachute drops.
+- **No fire ring.** Stray too far from every other tribute and a **herder mutt** hunts you down, driving you back toward the others. You can kill it, but it's risky. Mutt packs, toxic fog, a feast at the Cornucopia, and sponsor parachute drops also push players together.
+- **Hunting & camping:** rabbits, deer and boars (which fight back). Butcher kills for meat and cook it at a campfire you build.
+- **Sleep & tree climbing:** a Rest stat that you restore by sleeping. Climb trees to perch out of reach of mutts and shoot from above.
+- **Body armor:** leather armor, scale mail and iron helmets that show on your character and wear down as they absorb hits.
+- **Voices:** tributes grunt, cry out when hit, and scream when badly hurt. Everyone nearby can hear it, and bots come to investigate.
+- **All loot starts at the Cornucopia;** there are no supply crates in the woods.
 - **Private lobbies:** host a game, share the 5-letter code, and friends join peer-to-peer (WebRTC via PeerJS). If someone disconnects, a bot takes over their tribute.
 - **Procedural soundtrack and sound effects,** synthesized live with the Web Audio API.
 
 ## Controls
-WASD move · Shift sprint · Space jump · C crouch · Mouse look · LMB attack/draw · RMB block/aim · 1–5 weapons · R throw · E interact · Q heal · F eat · G drink · X drop · Tab backpack · M map · Enter chat · Esc pause
+WASD move · Shift sprint · Space jump · C crouch · Mouse look · LMB attack/draw · RMB block/aim · 1–5 weapons · R throw · E interact · T climb · Z sleep · B campfire · Q heal · F eat · G drink · X drop · Tab backpack · M map · Enter chat · Esc pause
 
 ## Tech
 Plain ES modules plus [three.js](https://threejs.org) r160 and [PeerJS](https://peerjs.com), loaded from CDNs. No build step. All models are built procedurally. A future step is to replace them with Blender-made glTF assets (export as `.glb` and load them with `GLTFLoader`).

@@ -97,7 +97,7 @@ input[type=range]{accent-color:var(--gold);width:180px}
 #killfeed b{color:var(--gold)}
 @keyframes fadeIn{from{opacity:0;transform:translateX(20px)}}
 #minimap{position:absolute;left:16px;top:16px;width:180px;height:180px;border-radius:50%;border:2px solid rgba(232,195,106,.5);box-shadow:0 4px 20px rgba(0,0,0,.5)}
-#zoneInfo{position:absolute;left:16px;top:204px;width:180px;text-align:center;font-size:12px;color:#ffb07a;text-shadow:0 1px 2px #000}
+#zoneInfo{position:absolute;left:16px;top:204px;width:180px;text-align:center;font-size:12px;color:#cfd8c8;text-shadow:0 1px 2px #000}
 #announce{position:absolute;top:22%;left:0;right:0;text-align:center;font-family:Cinzel,serif;font-size:clamp(22px,3.4vw,40px);color:var(--gold);text-shadow:0 2px 10px #000;opacity:0;transition:opacity .5s;padding:0 16px}
 #announce.show{opacity:1}
 #subAnnounce{position:absolute;top:calc(22% + 54px);left:0;right:0;text-align:center;color:#fff;text-shadow:0 1px 6px #000;opacity:0;transition:opacity .5s;padding:0 16px}
@@ -118,6 +118,8 @@ input[type=range]{accent-color:var(--gold);width:180px}
 .st .sbar div{background:linear-gradient(90deg,#5f8f2c,var(--st))}
 .hu .sbar div{background:linear-gradient(90deg,#a2621a,var(--hu))}
 .th .sbar div{background:linear-gradient(90deg,#1d6a9c,var(--th))}
+.en .sbar div{background:linear-gradient(90deg,#4b3a8c,#9a86e8)}
+#injuries span.a{background:rgba(160,170,180,.18);border-color:rgba(190,200,210,.5);color:#e6ecf2}
 .stat.low label{color:#ff7a6a;animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.4}}
 #injuries{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
