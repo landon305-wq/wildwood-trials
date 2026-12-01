@@ -321,21 +321,49 @@ export class AudioEngine {
     nz.start(t, r() * 1.5); nz.stop(t + D + 0.1);
   }
   // countdown end: an eerie wailing siren (two detuned sweeping saws, partly ring-modulated)
+  // A loud output path that skips the master compressor (so the cannon can really boom), with a soft limiter against clipping.
+  loudBus(level) {
+    const ctx = this.ctx, g = ctx.createGain(), ws = ctx.createWaveShaper();
+    ws.curve = this.shaper(0.35); g.gain.value = level * this.sfxVol;
+    g.connect(ws); ws.connect(ctx.destination); return g;
+  }
+  // Start of the Trials: an air-raid siren winding up, holding and winding down, over a deep horn blast.
   siren() {
     const ctx = this.ctx; if (!ctx) return;
     if (this.playCustom('siren', { gain: 1, pan: 0 })) return;
-    const t = ctx.currentTime, g = ctx.createGain(), lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 2400; lp.connect(g); g.connect(this.sfx); g.connect(this.verbIn);
-    this.env(g, t, 0.15, 0.4, 2.9, 0.9);
-    const ring = ctx.createGain(); ring.gain.value = 0; const rm = ctx.createOscillator(); rm.frequency.value = 37; rm.connect(ring.gain); ring.connect(lp);
-    const dir = ctx.createGain(); dir.gain.value = 0.55; dir.connect(lp);
-    for (const d of [0, 9]) {
-      const s = ctx.createOscillator(); s.type = 'sawtooth'; s.detune.value = d;
-      s.frequency.setValueAtTime(260, t); s.frequency.linearRampToValueAtTime(880, t + 0.9); s.frequency.linearRampToValueAtTime(330, t + 1.8);
-      s.frequency.linearRampToValueAtTime(940, t + 2.7); s.frequency.linearRampToValueAtTime(180, t + 3.8);
-      s.connect(ring); s.connect(dir); s.start(t); s.stop(t + 4);
+    const t = ctx.currentTime, bus = this.loudBus(0.9);
+    const env = ctx.createGain(); env.connect(bus); env.connect(this.verbIn);
+    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.5, t + 0.6);
+    env.gain.setValueAtTime(0.5, t + 4.2); env.gain.exponentialRampToValueAtTime(0.0001, t + 6.6);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 0.7; lp.connect(env);
+    // siren rotor tone: rises 140 -> 640 Hz, holds with a slight waver, then winds down
+    const pitch = (o, mul) => {
+      o.frequency.setValueAtTime(140 * mul, t);
+      o.frequency.exponentialRampToValueAtTime(640 * mul, t + 2.2);
+      o.frequency.setValueAtTime(640 * mul, t + 3.9);
+      o.frequency.exponentialRampToValueAtTime(120 * mul, t + 6.6);
+    };
+    for (const [type, mul, v] of [['sawtooth', 1, 0.28], ['square', 1.003, 0.12], ['sine', 2, 0.18], ['sine', 1, 0.35]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; pitch(o, mul); g.gain.value = v;
+      const wob = ctx.createOscillator(), wg = ctx.createGain(); wob.frequency.value = 4.5; wg.gain.value = 9; wob.connect(wg); wg.connect(o.detune);
+      o.connect(g); g.connect(lp); o.start(t); o.stop(t + 6.8); wob.start(t); wob.stop(t + 6.8);
     }
-    rm.start(t); rm.stop(t + 4);
+    // deep horn blast underneath for the first seconds
+    const hg = ctx.createGain(), hl = ctx.createBiquadFilter(); hl.type = 'lowpass'; hl.frequency.value = 700; hl.connect(hg); hg.connect(bus); hg.connect(this.verbIn);
+    hg.gain.setValueAtTime(0.0001, t); hg.gain.exponentialRampToValueAtTime(0.55, t + 0.15); hg.gain.setValueAtTime(0.55, t + 1.9); hg.gain.exponentialRampToValueAtTime(0.0001, t + 3.2);
+    for (const [f, d] of [[73.4, 0], [73.4, 8], [110, -5], [146.8, 4]]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = d; o.connect(hl); o.start(t); o.stop(t + 3.3); }
+  }
+  // Cannon: sharp crack, big low boom, sub-bass drop and a long rumbling tail. Bypasses the compressor.
+  cannon() {
+    const ctx = this.ctx; if (!ctx) return;
+    if (this.playCustom('cannon', { gain: 1.6, pan: 0 })) return;
+    const t = ctx.currentTime, bus = this.loudBus(1.6);
+    bus.connect(this.verbIn);
+    this.noise(t, 0.12, 'highpass', 600, 1.4, bus);
+    this.noise(t, 4.5, 'lowpass', 130, 2.6, bus, 0.7, 25);
+    this.tone(t, 'sine', 58, 20, 3.0, 2.4, bus);
+    this.tone(t, 'triangle', 110, 32, 0.9, 1.4, bus);
+    this.noise(t + 0.25, 3.5, 'lowpass', 70, 1.2, bus, 0.5);
   }
   howl(pos) {
     const ctx = this.ctx; if (!ctx) return;
@@ -354,7 +382,7 @@ export class AudioEngine {
     const sp = this.spatial(pos, global ? 1e9 : { bow: 80, bark: 110, caw: 90, howl: 200, growl: 60 }[name] || 55); if (!sp) return;
     if (global) { sp.gain = 1; sp.pan = 0; }
     sp.gain *= vol;
-    if (this.playCustom(name, sp)) return;
+    if (name !== 'cannon' && this.playCustom(name, sp)) return;
     const o = this.out(sp), t = ctx.currentTime;
     switch (name) {
       case 'swing': this.noise(t, 0.2, 'bandpass', 500, 0.35, o, 1.5, 2400); break;
@@ -365,7 +393,7 @@ export class AudioEngine {
       case 'bow': this.tone(t, 'triangle', 190, 120, 0.15, 0.4, o); this.noise(t, 0.12, 'bandpass', 1500, 0.2, o, 1, 600); break;
       case 'throw': this.noise(t, 0.25, 'bandpass', 700, 0.3, o, 2, 2000); break;
       case 'thunk': this.tone(t, 'sine', 220, 90, 0.08, 0.4, o); this.noise(t, 0.06, 'lowpass', 900, 0.4, o); break;
-      case 'cannon': this.noise(t, 0.09, 'highpass', 700, 1.0, o); this.noise(t, 3.6, 'lowpass', 150, 1.8, o, 0.7, 30); this.tone(t, 'sine', 62, 24, 2.4, 1.5, o); this.tone(t, 'triangle', 95, 30, 0.7, 0.9, o); o.connect(this.verbIn); break;
+      case 'cannon': this.cannon(); break;
       case 'thud': this.tone(t, 'sine', 95, 36, 0.9, 1.3, o); this.tone(t, 'triangle', 60, 30, 1.1, 0.6, o); this.noise(t, 0.22, 'lowpass', 240, 0.9, o); o.connect(this.verbIn); break;
       case 'gong': for (const [f, v] of [[110, .4], [167, .3], [231, .25], [298, .2], [412, .12]]) this.tone(t, 'sine', f, f * 0.995, 5, v, o, 0.01); o.connect(this.verbIn); break;
       case 'pickup': this.tone(t, 'sine', 660, 660, 0.08, 0.25, o); this.tone(t + 0.07, 'sine', 990, 990, 0.12, 0.25, o); break;
