@@ -79,6 +79,7 @@ export class Hud {
       const poison = self.inj.poison > 0 ? 0.22 : 0;
       ov = `radial-gradient(ellipse at center, transparent 45%, rgba(${this.flashC},${Math.min(0.7, this.flashA + low)}) 100%)`;
       if (poison) ov += `, radial-gradient(ellipse at center, rgba(80,160,40,${poison * 0.5}) 0%, rgba(60,140,20,${poison}) 100%)`;
+      if (g.zonePhases && g.outsideZone(self)) ov += `, radial-gradient(ellipse at center, transparent 30%, rgba(90,0,60,${0.35 + Math.sin(performance.now() / 300) * 0.1}) 100%)`;
       if (self.sleeping) ov = `radial-gradient(ellipse at center, rgba(0,0,8,.72) 0%, rgba(0,0,8,.95) 100%), ` + ov;
       else if (self.energy < 25) ov += `, radial-gradient(ellipse at center, transparent 35%, rgba(0,0,10,${(25 - self.energy) / 25 * 0.6}) 100%)`;
     }
@@ -161,6 +162,12 @@ export class Hud {
   }
   drawOverlays(ctx, scale, lw) {
     const g = this.g;
+    if (g.zone && g.zone.r < 690) {
+      const Z = g.zone, N = g.nextZoneC(), C = (v) => (v + HALF) * scale;
+      ctx.fillStyle = 'rgba(70,10,40,.45)'; ctx.beginPath(); ctx.rect(-50, -50, 800, 800); ctx.arc(C(Z.x), C(Z.z), Z.r * scale, 0, Math.PI * 2, true); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,120,170,.95)'; ctx.lineWidth = 2.5 * lw; ctx.beginPath(); ctx.arc(C(Z.x), C(Z.z), Z.r * scale, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (g.zonePhases) { const N = g.nextZoneC(); if (N.r < (g.zone?.r ?? 999) - 1 || g.timeToShrink() < 999) { ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.setLineDash([4 * lw, 4 * lw]); ctx.lineWidth = 1.5 * lw; ctx.beginPath(); ctx.arc((N.x + HALF) * scale, (N.z + HALF) * scale, N.r * scale, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); } }
     for (const f of g.fires.values()) { ctx.fillStyle = '#ff9a3a'; ctx.beginPath(); ctx.arc((f.x + HALF) * scale, (f.z + HALF) * scale, 2.5 * lw, 0, Math.PI * 2); ctx.fill(); }
     if (g.fog) { ctx.fillStyle = 'rgba(120,200,60,.35)'; ctx.beginPath(); ctx.arc((g.fog.x + HALF) * scale, (g.fog.z + HALF) * scale, g.fog.r * scale, 0, Math.PI * 2); ctx.fill(); }
     for (const p of g.paras) { ctx.fillStyle = '#dfe5ea'; ctx.beginPath(); ctx.arc((p.x + HALF) * scale, (p.z + HALF) * scale, 3.5 * lw, 0, Math.PI * 2); ctx.fill(); }

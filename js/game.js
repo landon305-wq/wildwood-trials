@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Humanoid, Mutt, Rabbit } from './character.js';
+import { Humanoid, Mutt, Rabbit, Bird } from './character.js';
 import { WEAPONS, CONSUMABLES, ARMOR, itemLabel, rollWeapon, ammoFor, rollSupply, packContents, buildWeaponMesh, buildItemMesh, buildParachute } from './weapons.js';
 import { U } from './world.js';
 import { rng, clamp, lerp, angDiff } from './noise.js';
@@ -20,7 +20,7 @@ const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 const ANIMS = ['slash', 'heavy', 'thrust', 'stab', 'punch', 'throw', 'reload', 'slashSide', 'slashUp', 'overhead', 'heavySide', 'thrustHigh', 'stabLow', 'hook', 'grab'];
 const HEAVY_ANIMS = new Set(['heavy', 'heavySide', 'overhead']), WIDE_ANIMS = new Set(['slashSide', 'heavySide', 'hook']);
-const BEASTS = ['wolf', 'herder'];
+const BEASTS = ['wolf', 'herder', 'bird', 'wisp'];
 
 class Tribute {
   constructor(game, d) {
@@ -34,7 +34,7 @@ class Tribute {
     this.grounded = true; this.swim = false; this.loaded = false; this.stamUse = 0; this.bleedT = 0; this.deadT = 0; this.channel = null;
     this.sleeping = false; this.climb = null; this.isoT = 0; this.isoWarned = false; this.herder = null; this.herderCd = 0; this.dN = 0;
     this.screamT = 0; this.breathT = 0; this.painT = 0; this.fireId = null;
-    this.charge = 0; this.queueT = 0; this.rollT = 0; this.rollDir = { x: 0, z: 1 }; this.knockT = 0; this.getUpT = 0; this.flinchT = 0; this.blockStart = 0; this.throwAimT = 0; this.cawT = 0; this.shakeAcc = 0; this.breath = 100; this.dive = false; this.dunkT = 0;
+    this.charge = 0; this.queueT = 0; this.rollT = 0; this.rollDir = { x: 0, z: 1 }; this.knockT = 0; this.getUpT = 0; this.flinchT = 0; this.blockStart = 0; this.throwAimT = 0; this.cawT = 0; this.shakeAcc = 0; this.outT = 0; this.zoneSpawnT = 0; this.breath = 100; this.dive = false; this.dunkT = 0;
     let h = 0; for (const c of d.id + d.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     const fem = (h >> 3) % 2 === 0, vr = (h % 1000) / 1000;
     this.f0 = fem ? 188 + vr * 45 : 98 + vr * 38;
@@ -77,6 +77,7 @@ export class Game {
     for (let i = 0; i < 24; i++) this.spawnAnimal('deer', rr);
     for (let i = 0; i < 14; i++) this.spawnAnimal('boar', rr);
     if (this.isHost) this.spawnInitialLoot();
+    this.buildZone(opts.seed);
     this.hud = new Hud(this);
     this.bindInput();
     if (this.net && this.net.peer) this.bindNet();
@@ -192,7 +193,7 @@ export class Game {
       if (px * px + py * py + pz * pz < r * r) best = along;
     };
     for (const t of this.tributes) if (t !== this.me && t.alive) test(t.pos, 1.1, 0.65);
-    for (const m of this.mutts.values()) if (m.alive) test(m.pos, 0.7, 0.7);
+    for (const m of this.mutts.values()) if (m.alive && m.kind !== 'wisp') test(m.pos, m.kind === 'bird' ? 0 : 0.7, 0.7);
     for (const a of this.animals) if (a.alive && a.vis) test(a.pos, a.kind === 'rabbit' ? 0.2 : 0.8, a.kind === 'rabbit' ? 0.35 : 0.7);
     for (let d = 3; d < best; d += 1.5) { const y = o.y + dir.y * d; if (y < this.world.heightAt(o.x + dir.x * d, o.z + dir.z * d)) { best = d; break; } }
     return new THREE.Vector3().copy(o).addScaledVector(dir, best);
@@ -205,8 +206,9 @@ export class Game {
     const wasCountdown = this.phase === 'countdown';
     this.phase = this.time < 0 ? 'countdown' : (this.over ? 'over' : 'play');
     if (wasCountdown) { const s = Math.ceil(-this.time); if (s !== this.lastBeep && s <= 10 && s > 0) { this.lastBeep = s; this.audio.play('thud'); this.shake = Math.max(this.shake, 0.25); } }
-    if (wasCountdown && this.phase === 'play') { this.audio.siren(); this.hud.announce('The Trials have begun', 'Only one walks out of the Wildwood.', 5); }
+    if (wasCountdown && this.phase === 'play') { this.audio.cannon(); this.shake = Math.max(this.shake, 0.7); this.hud.announce('The Trials have begun', 'Only one walks out of the Wildwood.', 5); }
     U.time.value += dt;
+    this.updateZone(dt);
     if (this.isHost && this.phase === 'play') this.hostEvents(dt);
     const pc = this.playerControl(dt);
     for (const t of this.tributes) {
@@ -556,7 +558,7 @@ export class Game {
       cands.push({ o, dist, dx: dx / (dist || 1), dz: dz / (dist || 1) });
     };
     for (const o of this.tributes) if (o !== t && o.alive) consider(o, 0.35);
-    for (const m of this.mutts.values()) if (m.alive) consider(m, m.kind === 'herder' ? 0.75 : 0.55);
+    for (const m of this.mutts.values()) if (m.alive && m.kind !== 'wisp') consider(m, m.kind === 'herder' ? 0.75 : 0.55);
     for (const a of this.animals) if (a.alive) consider(a, a.kind === 'rabbit' ? 0.3 : 0.6);
     cands.sort((a, b) => a.dist - b.dist);
     const n = anim === 'heavy' || anim === 'heavySide' || (wide && Math.random() < 0.35) ? 2 : 1;
@@ -660,7 +662,7 @@ export class Game {
       }
     };
     for (const t of this.tributes) if (t.alive && t.id !== ownerId) check(t, 0.38, 0, t.crouch || t.perched ? 1.3 : t.sleeping && !t.climb ? 0.5 : 1.85);
-    for (const m of this.mutts.values()) if (m.alive) check(m, m.kind === 'herder' ? 0.75 : 0.55, 0.2, m.kind === 'herder' ? 1.7 : 1.3);
+    for (const m of this.mutts.values()) if (m.alive && m.kind !== 'wisp') { if (m.kind === 'bird') check(m, 0.55, -0.45, 0.45); else check(m, m.kind === 'herder' ? 0.75 : 0.55, 0.2, m.kind === 'herder' ? 1.7 : 1.3); }
     for (const r of this.animals) if (r.alive) check(r, r.kind === 'rabbit' ? 0.3 : 0.6, 0, r.kind === 'rabbit' ? 0.4 : r.kind === 'deer' ? 1.6 : 1.0);
     return best;
   }
@@ -675,7 +677,7 @@ export class Game {
       if (mine) this.hud.hitmark(!o.alive); return;
     }
     if (mine && d.amt > 0) this.hud.hitmark(false);
-    if (d.amt > 0) this.particles.blood(tmpV.copy(o.pos).setY(o.pos.y + (o.isMutt ? 0.8 : d.loc === 'head' ? 1.65 : d.loc === 'leg' ? 0.5 : 1.15)), 6);
+    if (d.amt > 0 && !d.gas) this.particles.blood(tmpV.copy(o.pos).setY(o.pos.y + (o.isMutt ? 0.8 : d.loc === 'head' ? 1.65 : d.loc === 'leg' ? 0.5 : 1.15)), 6);
     if (o.isMutt) {
       if (this.isHost) this.damageMutt(o, d); else this.net?.toHost({ type: 'hit', target: o.id, d });
       return;
@@ -796,7 +798,7 @@ export class Game {
     document.exitPointerLock();
     const el = (id) => document.getElementById(id);
     el('endTitle').textContent = 'You have fallen';
-    el('endSub').textContent = k ? `Killed by ${k.name} (${m.cause})` : `You ${m.cause || 'died'}.`;
+    el('endSub').textContent = k ? `Killed by ${k.name} (${m.cause})` : `You ${(m.cause || 'died').replace(/^was /, 'were ')}.`;
     el('endStats').innerHTML = `<div><b>#${m.place}</b>Placement</div><div><b>${this.me.kills}</b>Kills</div><div><b>${fmtTime(Math.max(0, this.time))}</b>Survived</div><div><b>${this.aliveCount()}</b>Still alive</div>`;
     el('spectateBtn').classList.remove('hidden');
     setTimeout(() => el('endScreen').classList.add('show'), 1800);
@@ -1149,7 +1151,7 @@ export class Game {
       const dx = p.x - e.pos.x, dz = p.z - e.pos.z, d = Math.hypot(dx, dz) || 1;
       goal = [p.x + dx / d * 30, p.z + dz / d * 30]; sprint = t.stam > 15;
       // pursued by a herder: run toward the nearest tribute instead
-      if (e.isMutt && e.kind === 'herder') { const nt = this.nearestTribute(t); goal = nt.o && nt.d < Math.hypot(p.x, p.z) ? [nt.o.pos.x, nt.o.pos.z] : [0, 0]; }
+      if (e.isMutt && (e.kind === 'herder' || e.zq)) { const nt = this.nearestTribute(t); goal = e.zq ? [this.zone.x, this.zone.z] : nt.o && nt.d < this.zcDist(p) ? [nt.o.pos.x, nt.o.pos.z] : [this.zone.x, this.zone.z]; }
     }
     if (goal) {
       let dx = goal[0] - p.x, dz = goal[1] - p.z; const d = Math.hypot(dx, dz);
@@ -1159,7 +1161,7 @@ export class Game {
         this.world.near(p.x + dx * 2, p.z + dz * 2, (col) => { if (blocked) return; const ox = col.x - p.x, oz = col.z - p.z, along = ox * dx + oz * dz; if (along > 0 && along < 3) { const perp = Math.abs(ox * dz - oz * dx); if (perp < col.r + 0.5) blocked = true; } });
         if (blocked && B.goalKind !== 'tree') { const a = 0.9 * B.side; const ndx = dx * Math.cos(a) - dz * Math.sin(a), ndz = dx * Math.sin(a) + dz * Math.cos(a); dx = ndx; dz = ndz; }
         if (B.goalKind !== 'water' && this.world.waterDepth(p.x + dx * 4, p.z + dz * 4) > 0.6 && !t.swim) { const a = 1.3 * B.side; const ndx = dx * Math.cos(a) - dz * Math.sin(a), ndz = dx * Math.sin(a) + dz * Math.cos(a); dx = ndx; dz = ndz; }
-        c.mx = dx; c.mz = dz; c.sprint = sprint || (B.goalKind === 'loot' && this.time < 40) || (B.goalKind === 'regroup' && t.stam > 50);
+        c.mx = dx; c.mz = dz; c.sprint = sprint || (B.goalKind === 'loot' && this.time < 40) || (B.goalKind === 'regroup' && t.stam > 50) || (B.goalKind === 'zone' && t.stam > 20);
         if (B.goalKind === 'tree' && d < 1.6) this.botArrive(t);
       } else if (B.mode !== 'fight') this.botArrive(t);
     }
@@ -1180,13 +1182,16 @@ export class Game {
       else if (t.hunger < 50 && ['cooked', 'bread', 'jerky', 'apple', 'meat'].some(f => c[f] > 0)) { this.useItem(t, 'food'); B.useCd = 2; }
       else if (t.thirst < 50 && t.inv.canteen > 0) { this.useItem(t, 'canteen'); B.useCd = 2; }
     }
+    const Z = this.zone, NZ = this.nextZoneC(), dzc = this.zcDist(p), dnz = Math.hypot(p.x - NZ.x, p.z - NZ.z);
+    if (dzc > Z.r - 4) { const d = dzc || 1; B.goal = [Z.x + (p.x - Z.x) / d * Z.r * 0.5, Z.z + (p.z - Z.z) / d * Z.r * 0.5]; B.goalKind = 'zone'; B.mode = 'idle'; B.enemy = null; return; }
     const unarmed = t.inv.w.length < 2;
     if (threat && !(this.time < 45 && unarmed && threat.dist > 2.5 && !threat.o.isMutt)) {
       const e = threat.o;
       this.botBestWeapon(t, threat.dist);
       const armed = !unarmed;
       let fight;
-      if (e.isMutt) {
+      if (e.isMutt && e.kind === 'wisp') fight = false;
+      else if (e.isMutt) {
         fight = e.kind === 'herder' ? (armed && t.hp > 70 && B.aggr > 0.9) || threat.dist < 2.5 : (armed || threat.dist < 4);
         // unarmed tributes escape mutts up a tree
         if (!fight && !t.climb && e.kind !== 'herder' && this.world.nearestTree(p.x, p.z, 6)) { const tr = this.world.nearestTree(p.x, p.z, 6); B.goal = [tr.x, tr.z]; B.goalKind = 'tree'; B.enemy = e; B.mode = 'idle'; return; }
@@ -1196,6 +1201,7 @@ export class Game {
     }
     B.enemy = null; if (B.mode === 'fight' || B.mode === 'flee') { B.mode = 'idle'; B.goal = null; }
     if (B.goalKind === 'hunt' && B.goal && Math.hypot(B.goal[0] - p.x, B.goal[1] - p.z) > 5) return;
+    if (this.timeToShrink() < 45 && dnz > NZ.r - 8) { const d = dnz || 1; B.goal = [NZ.x + (p.x - NZ.x) / d * NZ.r * 0.45, NZ.z + (p.z - NZ.z) / d * NZ.r * 0.45]; B.goalKind = 'zone'; return; }
     // toxic fog
     if (this.fog && Math.hypot(p.x - this.fog.x, p.z - this.fog.z) < this.fog.r + 15) { const dx = p.x - this.fog.x, dz = p.z - this.fog.z, d = Math.hypot(dx, dz) || 1; B.goal = [this.fog.x + dx / d * (this.fog.r + 40), this.fog.z + dz / d * (this.fog.r + 40)]; B.goalKind = 'fog'; return; }
     if (this.time < 45) {
@@ -1204,7 +1210,7 @@ export class Game {
     }
     // isolation: don't stray too far or the woods send a herder
     const lim = this.isoLimit();
-    if (t.dN > lim * 0.8) { const nt = this.nearestTribute(t), n = nt.o && nt.d < Math.hypot(p.x, p.z) ? nt.o : { pos: new THREE.Vector3() }; if (n) { const dx = n.pos.x - p.x, dz = n.pos.z - p.z, d = Math.hypot(dx, dz) || 1; const keep = lim * 0.45; B.goal = [n.pos.x - dx / d * keep, n.pos.z - dz / d * keep]; B.goalKind = 'regroup'; return; } }
+    if (t.dN > lim * 0.8) { const nt = this.nearestTribute(t), n = nt.o && nt.d < this.zcDist(p) ? nt.o : { pos: new THREE.Vector3(this.zone.x, 0, this.zone.z) }; if (n) { const dx = n.pos.x - p.x, dz = n.pos.z - p.z, d = Math.hypot(dx, dz) || 1; const keep = lim * 0.45; B.goal = [n.pos.x - dx / d * keep, n.pos.z - dz / d * keep]; B.goalKind = 'regroup'; return; } }
     // sleep when exhausted (preferably up a tree)
     if (t.energy < 28 || (B.wantSleep && t.energy < 90)) {
       B.wantSleep = true;
@@ -1227,7 +1233,7 @@ export class Game {
       const n = this.nearestTribute(t).o;
       for (let i = 0; i < 8; i++) {
         const a = Math.random() * 6.28, d = 40 + Math.random() * 90, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
-        if (Math.max(Math.abs(x), Math.abs(z)) > 430 || this.world.waterDepth(x, z) > 0.2) continue;
+        if (Math.max(Math.abs(x), Math.abs(z)) > 430 || this.world.waterDepth(x, z) > 0.2 || Math.hypot(x - NZ.x, z - NZ.z) > NZ.r * 0.85) continue;
         if (n && Math.hypot(n.pos.x - x, n.pos.z - z) > lim * 0.75) continue;
         B.goal = [x, z]; B.goalKind = 'wander'; break;
       }
@@ -1247,7 +1253,7 @@ export class Game {
     }
     for (const m of this.mutts.values()) {
       if (!m.alive || m.retreat) continue;
-      if (m.kind === 'herder' && m.quarry !== t.id) continue;
+      if ((m.kind === 'herder' && m.iso && m.quarry !== t.id) || (m.zq && m.zq !== t.id)) continue;
       const d = m.pos.distanceTo(p); if (d < (m.kind === 'herder' ? 60 : 30) && d < bd + 6) { bd = d; best = m; }
     }
     return best ? { o: best, dist: bd } : null;
@@ -1272,6 +1278,7 @@ export class Game {
 
   // ---------------- host events ----------------
   hostEvents(dt) {
+    this.zoneSpawns(dt);
     const T = this.time, once = (k) => { if (this.evDone[k]) return false; this.evDone[k] = true; return true; };
     MUTT_WAVES.forEach((w, i) => { if (T > w.t && once('mw' + i)) { this.spawnMutts(w.n); this.announce('Something stalks the woods', 'A pack of mutts has been released into the arena.', null); } });
     if (T > FOG_EVENT.t && once('fog')) {
@@ -1292,7 +1299,7 @@ export class Game {
     const lim = this.isoLimit();
     for (const t of this.tributes) {
       if (!t.alive) continue;
-      t.dN = Math.min(this.nearestTribute(t).d, Math.hypot(t.pos.x, t.pos.z)); t.herderCd -= dt;
+      t.dN = Math.min(this.nearestTribute(t).d, this.zcDist(t.pos)); t.herderCd -= dt;
       if (T < 60) continue;
       if (t.dN > lim) {
         t.isoT += dt;
@@ -1323,13 +1330,13 @@ export class Game {
   beastSnd(k, pos) { if (k === 'howl') this.audio.howl(pos); else this.audio.play(k, pos); this.net?.broadcast({ type: 'snd', k, p: [r2(pos.x), r2(pos.y), r2(pos.z)] }); }
   tell(t, a, b) { if (t === this.me) { this.hud.announce(a, b, 6); } else if (!t.bot && t.owner !== 'host') this.net?.send(t.owner, { type: 'ann', a, b }); }
   spawnHerder(t) {
-    const nt = this.nearestTribute(t), toC = Math.hypot(t.pos.x, t.pos.z), n = nt.o && nt.d < toC ? nt.o : null;
-    let dx = t.pos.x - (n ? n.pos.x : 0), dz = t.pos.z - (n ? n.pos.z : 0); const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    const nt = this.nearestTribute(t), toC = this.zcDist(t.pos), n = nt.o && nt.d < toC ? nt.o : null;
+    let dx = t.pos.x - (n ? n.pos.x : this.zone.x), dz = t.pos.z - (n ? n.pos.z : this.zone.z); const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
     let x = t.pos.x + dx * 45 - dz * 8, z = t.pos.z + dz * 45 + dx * 8;
     x = clamp(x, -460, 460); z = clamp(z, -460, 460);
     if (this.world.waterDepth(x, z) > 0.3) { x = t.pos.x + dx * 15; z = t.pos.z + dz * 15; }
     const m = this.addMutt('m' + (this.muttSeq++), x, z, 'herder');
-    m.quarry = t.id; t.herder = m.id;
+    m.quarry = t.id; m.iso = true; t.herder = m.id;
     this.howl(m.pos);
   }
   announce(a, b, snd = 'chime') { const m = { type: 'ann', a, b, snd }; this.net?.broadcast(m); this.hud.announce(a, b, 6); if (snd) this.audio.play(snd); }
@@ -1376,9 +1383,11 @@ export class Game {
     }
   }
   addMutt(id, x, z, kind = 'wolf') {
-    const herder = kind === 'herder';
-    const m = { id, kind, isMutt: true, pos: new THREE.Vector3(x, this.world.heightAt(x, z), z), vel: new THREE.Vector3(), yaw: 0, hp: herder ? 150 : 65, alive: true, deadT: 0, atkCd: 0, attackT: 0, life: herder ? 1e9 : 120, target: null, retarget: 0, model: new Mutt(kind), name: herder ? 'a herder mutt' : 'a mutt', retreat: false };
-    this.group.add(m.model.obj); this.mutts.set(id, m); return m;
+    const S = { wolf: [65, 120], herder: [150, 1e9], bird: [14, 90], wisp: [1e9, 45] }[kind] || [65, 120];
+    const model = kind === 'bird' ? new Bird() : kind === 'wisp' ? new Wisp() : new Mutt(kind);
+    const y = this.world.heightAt(x, z) + (kind === 'bird' ? 14 : kind === 'wisp' ? 1.5 : 0);
+    const m = { id, kind, isMutt: true, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), yaw: 0, hp: S[0], alive: true, deadT: 0, atkCd: 0, attackT: 0, life: S[1], target: null, retarget: 0, model, name: 'a mutt', retreat: false, dive: 0, diveCd: 1 + Math.random() * 2, auraT: 0 };
+    this.group.add(model.obj); this.mutts.set(id, m); return m;
   }
   damageMutt(m, d) {
     if (!m.alive) return;
@@ -1393,47 +1402,190 @@ export class Game {
   updateMutts(dt) {
     const W = this.world, lim = this.isoLimit();
     for (const [id, m] of this.mutts) {
-      if (!m.alive) { m.deadT += dt; if (m.deadT > 20) { this.group.remove(m.model.obj); this.mutts.delete(id); continue; } }
+      if (!m.alive) { m.deadT += dt; if (m.kind === 'bird') m.pos.y = Math.max(W.heightAt(m.pos.x, m.pos.z), m.pos.y - dt * 9); if (m.deadT > 20) { this.group.remove(m.model.obj); this.mutts.delete(id); continue; } }
       else if (this.isHost) {
         m.life -= dt; m.retarget -= dt; m.atkCd -= dt;
         if (m.life <= 0) { this.group.remove(m.model.obj); this.mutts.delete(id); continue; }
-        let tx = 0, tz = 0, sp = 0;
-        if (m.kind === 'herder') {
+        // who is it hunting?
+        if (m.iso) {
           const q = this.tmap.get(m.quarry);
-          if (!m.retreat && (!q || !q.alive || q.dN < lim * 0.55)) {
-            m.retreat = true; m.life = 7; if (q) { q.herder = null; q.herderCd = 40; q.isoT = 0;  }
-            this.howl(m.pos);
-          }
+          if (!m.retreat && (!q || !q.alive || q.dN < lim * 0.55)) { m.retreat = true; m.life = 7; if (q) { q.herder = null; q.herderCd = 40; q.isoT = 0; } this.howl(m.pos); }
           m.target = m.retreat ? null : q;
-          if (m.retreat && q) { const dx = m.pos.x - q.pos.x, dz = m.pos.z - q.pos.z, d = Math.hypot(dx, dz) || 1; tx = dx / d; tz = dz / d; sp = 8; m.yaw += angDiff(m.yaw, Math.atan2(tx, tz)) * Math.min(1, dt * 6); }
+        } else if (m.zq) {
+          const q = this.tmap.get(m.zq);
+          if (!m.retreat && (!q || !q.alive || !this.outsideZone(q))) { m.retreat = true; m.life = Math.min(m.life, m.kind === 'wisp' ? 2.5 : 6); }
+          m.target = m.retreat ? null : q;
         } else if (m.retarget <= 0 || !m.target || !m.target.alive) {
           m.retarget = 1; let best = null, bd = 170;
           for (const t of this.tributes) { if (!t.alive) continue; const d = t.pos.distanceTo(m.pos) + (t.perched ? 60 : 0); if (d < bd) { bd = d; best = t; } }
           m.target = best;
         }
-        if (m.target && !m.retreat) {
-          const T = m.target, dx = T.pos.x - m.pos.x, dz = T.pos.z - m.pos.z, d = Math.hypot(dx, dz);
-          m.yaw += angDiff(m.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
-          const stop = T.perched ? 2.2 : 1.5;
-          if (d > stop) { sp = T.swim ? 3 : (m.kind === 'herder' ? 7.25 : 7.1); tx = dx / d; tz = dz / d; if (W.waterDepth(m.pos.x + tx * 2, m.pos.z + tz * 2) > 0.7) sp = 0; }
-          if (d < (m.kind === 'herder' ? 2.4 : 2.0) && m.atkCd <= 0 && Math.abs(T.pos.y - m.pos.y) < 1.5) {
-            m.atkCd = m.kind === 'herder' ? 1.3 : 1.2; m.attackT = 0.001; this.audio.play('bite', m.pos);
-            const herder = m.kind === 'herder';
-            setTimeout(() => { if (m.alive && T.alive && T.pos.distanceTo(m.pos) < 3 && Math.abs(T.pos.y - m.pos.y) < 1.5) this.dealDamage(T, { amt: herder ? 17 : 11, from: null, loc: Math.random() < 0.5 ? 'leg' : 'arm', bleed: herder ? 0.55 : 0.45, cause: herder ? 'was run down by a herder mutt' : 'was mauled by mutts', dir: { x: T.pos.x - m.pos.x, z: T.pos.z - m.pos.z, n: true }, melee: true }, null); }, 220);
-          }
-          m.barkT = (m.barkT ?? Math.random()) - dt;
-          if (m.barkT <= 0) { m.barkT = (m.kind === 'herder' ? 1.3 : 3) + Math.random() * 2.5; this.beastSnd(Math.random() < 0.7 ? 'bark' : 'growl', m.pos); }
-        }
-        m.vel.x += (tx * sp - m.vel.x) * Math.min(1, dt * 6); m.vel.z += (tz * sp - m.vel.z) * Math.min(1, dt * 6);
-        m.pos.x += m.vel.x * dt; m.pos.z += m.vel.z * dt; m.pos.y = W.heightAt(m.pos.x, m.pos.z);
-        W.collide(m.pos, m.kind === 'herder' ? 0.6 : 0.45);
+        if (m.kind === 'bird') this.birdStep(m, dt);
+        else if (m.kind === 'wisp') this.wispStep(m, dt);
+        else this.beastStep(m, dt);
         if (m.attackT > 0) { m.attackT += dt * 3; if (m.attackT > 1) m.attackT = 0; }
       } else {
         if (m.net) { const k = 1 - Math.exp(-dt * 10); const px = m.pos.x, pz = m.pos.z; m.pos.lerp(m.net.p, k); m.yaw += angDiff(m.yaw, m.net.yaw) * k; m.vel.set((m.pos.x - px) / dt, 0, (m.pos.z - pz) / dt); }
         if (m.attackT > 0) { m.attackT += dt * 3; if (m.attackT > 1) m.attackT = 0; }
       }
       m.model.obj.position.copy(m.pos); m.model.obj.rotation.y = m.yaw;
-      m.model.update(dt, { speed: m.alive ? Math.hypot(m.vel.x, m.vel.z) : 0, attackT: m.attackT, dead: !m.alive, deadT: m.deadT });
+      m.model.update(dt, { speed: m.alive ? Math.hypot(m.vel.x, m.vel.z) : 0, attackT: m.attackT, diving: m.dive > 0, dead: !m.alive, deadT: m.deadT, life: m.life });
+    }
+  }
+  // wolves and big hunters run on the ground; when hunting someone outside the zone they leap at climbers too
+  beastStep(m, dt) {
+    const W = this.world, T = m.target; let tx = 0, tz = 0, sp = 0;
+    if (m.retreat) {
+      const ref = T || this.tmap.get(m.zq) || this.tmap.get(m.quarry);
+      if (ref) { const dx = m.pos.x - ref.pos.x, dz = m.pos.z - ref.pos.z, d = Math.hypot(dx, dz) || 1; tx = dx / d; tz = dz / d; sp = 8; m.yaw += angDiff(m.yaw, Math.atan2(tx, tz)) * Math.min(1, dt * 6); }
+    } else if (T) {
+      const dx = T.pos.x - m.pos.x, dz = T.pos.z - m.pos.z, d = Math.hypot(dx, dz), dy = T.pos.y - m.pos.y;
+      const leap = !!m.zq && dy > 1.4 && dy < 8; // zone hunters jump at tributes hiding in trees
+      m.yaw += angDiff(m.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+      const stop = T.perched || leap ? 1.6 : 1.5;
+      if (d > stop) { sp = T.swim ? 3 : (m.kind === 'herder' ? 7.25 : 7.1); tx = dx / d; tz = dz / d; if (W.waterDepth(m.pos.x + tx * 2, m.pos.z + tz * 2) > 0.7 && !m.zq) sp = 0; }
+      const reachOk = Math.abs(dy) < 1.5 || leap;
+      if (d < (m.kind === 'herder' ? 2.4 : 2.1) && m.atkCd <= 0 && reachOk) {
+        m.atkCd = m.kind === 'herder' ? 1.3 : 1.2; m.attackT = 0.001; this.audio.play('bite', m.pos);
+        const herder = m.kind === 'herder';
+        setTimeout(() => {
+          if (!m.alive || !T.alive || Math.hypot(T.pos.x - m.pos.x, T.pos.z - m.pos.z) > 3) return;
+          if (!(Math.abs(T.pos.y - m.pos.y) < 1.5 || leap)) return;
+          this.dealDamage(T, { amt: herder ? 17 : 11, from: null, loc: Math.random() < 0.5 ? 'leg' : 'arm', bleed: herder ? 0.55 : 0.45, cause: herder ? 'was run down by a herder mutt' : 'was mauled by mutts', dir: { x: T.pos.x - m.pos.x, z: T.pos.z - m.pos.z, n: true }, melee: true }, null);
+          if (leap && Math.random() < 0.35) this.dealDamage(T, { amt: 0, shake: 100, from: null }, null);
+        }, 220);
+      }
+      m.barkT = (m.barkT ?? Math.random()) - dt;
+      if (m.barkT <= 0) { m.barkT = (m.kind === 'herder' || m.zq ? 1.4 : 3) + Math.random() * 2.5; this.beastSnd(Math.random() < 0.7 ? 'bark' : 'growl', m.pos); }
+    }
+    m.vel.x += (tx * sp - m.vel.x) * Math.min(1, dt * 6); m.vel.z += (tz * sp - m.vel.z) * Math.min(1, dt * 6);
+    m.pos.x += m.vel.x * dt; m.pos.z += m.vel.z * dt; m.pos.y = W.heightAt(m.pos.x, m.pos.z);
+    W.collide(m.pos, m.kind === 'herder' ? 0.6 : 0.45);
+  }
+  // crows circle above their prey and dive to peck; they reach tributes in trees
+  birdStep(m, dt) {
+    const W = this.world, T = m.target, goal = tmpV2;
+    if (m.retreat || !T) {
+      if (!m.away) { const a = Math.random() * 6.28; m.away = [Math.cos(a), Math.sin(a)]; }
+      goal.set(m.pos.x + m.away[0] * 30, W.heightAt(m.pos.x, m.pos.z) + 30, m.pos.z + m.away[1] * 30);
+    } else {
+      m.orbit = (m.orbit ?? Math.random() * 6.28) + dt * 1.7;
+      const head = T.pos.y + (T.swim ? 0.4 : 1.5);
+      m.diveCd -= dt;
+      if (m.diveCd <= 0 && m.dive <= 0) { m.dive = 1.3; m.diveCd = 2.2 + Math.random() * 2.2; }
+      if (m.dive > 0) goal.set(T.pos.x, head, T.pos.z);
+      else goal.set(T.pos.x + Math.cos(m.orbit) * 3.5, head + 3.2 + Math.sin(m.orbit * 2) * 0.6, T.pos.z + Math.sin(m.orbit) * 3.5);
+      if (m.dive > 0) {
+        m.dive -= dt;
+        if (m.atkCd <= 0 && m.pos.distanceTo(tmpV.set(T.pos.x, head, T.pos.z)) < 1.3) {
+          m.atkCd = 1.0; m.attackT = 0.001; m.dive = 0; this.audio.play('bite', m.pos, 0.5);
+          this.dealDamage(T, { amt: 5, from: null, loc: Math.random() < 0.4 ? 'head' : 'arm', bleed: 0.25, cause: 'was torn apart by crows', dir: { x: m.vel.x, z: m.vel.z, n: true }, melee: false }, null);
+        }
+      }
+      m.barkT = (m.barkT ?? Math.random() * 4) - dt;
+      if (m.barkT <= 0) { m.barkT = 6 + Math.random() * 5; this.beastSnd('caw', m.pos); }
+    }
+    const dx = goal.x - m.pos.x, dy = goal.y - m.pos.y, dz = goal.z - m.pos.z, d = Math.hypot(dx, dy, dz) || 1, sp = m.dive > 0 ? 11 : 8.5;
+    const k = Math.min(1, dt * 4);
+    m.vel.x += (dx / d * sp - m.vel.x) * k; m.vel.y += (dy / d * sp - m.vel.y) * k; m.vel.z += (dz / d * sp - m.vel.z) * k;
+    m.pos.addScaledVector(m.vel, dt); m.pos.y = Math.max(m.pos.y, W.heightAt(m.pos.x, m.pos.z) + 0.6);
+    m.yaw = Math.atan2(m.vel.x, m.vel.z);
+  }
+  // poison wisps drift after their prey; their gas reaches up into the trees. They can't be killed, only outrun.
+  wispStep(m, dt) {
+    const W = this.world, T = m.target;
+    let tx = 0, tz = 0;
+    if (T && !m.retreat) { const dx = T.pos.x - m.pos.x, dz = T.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1; if (d > 1) { tx = dx / d; tz = dz / d; } }
+    m.vel.x += (tx * 3.4 - m.vel.x) * Math.min(1, dt * 2); m.vel.z += (tz * 3.4 - m.vel.z) * Math.min(1, dt * 2);
+    m.pos.x += m.vel.x * dt; m.pos.z += m.vel.z * dt; m.pos.y = W.heightAt(m.pos.x, m.pos.z) + 1.5;
+    m.auraT -= dt;
+    if (m.auraT <= 0 && !m.retreat) {
+      m.auraT = 0.5;
+      for (const t of this.tributes) {
+        if (!t.alive) continue;
+        const h = Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z), dy = t.pos.y - m.pos.y;
+        if (h < 4.5 && dy > -3 && dy < 9) this.dealDamage(t, { amt: 2.5, from: null, loc: 'torso', poison: 2, gas: true, cause: 'choked on a poison wisp' }, null);
+      }
+    }
+    m.barkT = (m.barkT ?? Math.random() * 3) - dt;
+    if (m.barkT <= 0) { m.barkT = 4 + Math.random() * 3; this.beastSnd('hiss', m.pos); }
+  }
+
+  // ---------------- the safe zone ----------------
+  buildZone(seed) {
+    const r = rng(seed + 991), phases = [[150, 90, 330], [390, 80, 230], [610, 70, 150], [800, 60, 95], [960, 55, 50], [1100, 50, 18]];
+    let cx = 0, cz = 0, R = 700;
+    this.zonePhases = [];
+    for (const [t, dur, to] of phases) {
+      const fromR = Math.min(R, 480);
+      let nx = cx, nz = cz;
+      for (let i = 0; i < 12; i++) { // pick a new centre inside the old circle, away from deep water
+        const a = r() * 6.28, d = Math.sqrt(r()) * (fromR - to) * 0.8, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+        nx = x; nz = z; if (this.world.waterDepth(x, z) < 0.5 && Math.max(Math.abs(x), Math.abs(z)) < 430 - to * 0.5) break;
+      }
+      this.zonePhases.push({ t, dur, from: { x: cx, z: cz, r: R }, to: { x: nx, z: nz, r: to } });
+      cx = nx; cz = nz; R = to;
+    }
+    this.zone = { x: 0, z: 0, r: 700 }; this.zonePhase = -1;
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 160, 1, true); geo.translate(0, 0.5, 0);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: U.time },
+      vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `uniform float uTime; varying vec2 vUv; varying vec3 vW;
+        void main(){
+          float st = 0.5 + 0.5 * sin(vUv.x * 1400.0 + vUv.y * 40.0 - uTime * 1.6);
+          float h = vUv.y;
+          float a = (0.10 + 0.14 * st) * (1.0 - smoothstep(0.15, 0.75, h)) + 0.35 * (1.0 - smoothstep(0.17, 0.215, h)) * step(0.16, h);
+          a *= 1.0 - smoothstep(160.0, 520.0, length(vW - cameraPosition));
+          gl_FragColor = vec4(mix(vec3(0.55, 0.12, 0.35), vec3(1.0, 0.45, 0.6), st), a);
+        }`,
+    });
+    this.zoneWall = new THREE.Mesh(geo, mat); this.zoneWall.frustumCulled = false; this.zoneWall.renderOrder = 3;
+    this.group.add(this.zoneWall);
+  }
+  zoneAt(time) {
+    let z = { x: 0, z: 0, r: 700 };
+    for (const p of this.zonePhases) { if (time < p.t) break; const k = clamp((time - p.t) / p.dur, 0, 1); z = { x: lerp(p.from.x, p.to.x, k), z: lerp(p.from.z, p.to.z, k), r: lerp(p.from.r, p.to.r, k) }; }
+    return z;
+  }
+  nextZoneC() { for (const p of this.zonePhases) if (this.time < p.t + p.dur) return p.to; return this.zonePhases[this.zonePhases.length - 1].to; }
+  timeToShrink() { for (const p of this.zonePhases) if (this.time < p.t) return p.t - this.time; return 999; }
+  zcDist(p) { return Math.hypot(p.x - this.zone.x, p.z - this.zone.z); }
+  outsideZone(t) { return this.zcDist(t.pos) > this.zone.r; }
+  updateZone(dt) {
+    this.zone = this.zoneAt(Math.max(0, this.time));
+    const ph = this.zonePhases.findIndex(p => this.time >= p.t && this.time < p.t + p.dur);
+    if (ph >= 0 && ph !== this.zonePhase) { this.zonePhase = ph; this.audio.play('thud'); setTimeout(() => this.audio.play('thud'), 700); }
+    if (ph < 0) this.zonePhase = -1;
+    const Z = this.zone; this.zoneWall.position.set(Z.x, -30, Z.z); this.zoneWall.scale.set(Z.r, 190, Z.r);
+    this.zoneWall.visible = Z.r < 690;
+  }
+  // host: escalating mutt attacks on anyone outside the safe zone
+  zoneSpawns(dt) {
+    for (const t of this.tributes) {
+      if (!t.alive) continue;
+      if (this.outsideZone(t)) {
+        t.outT += dt; t.zoneSpawnT -= dt;
+        if (t.outT > 3 && t.zoneSpawnT <= 0) {
+          let n = 0; for (const m of this.mutts.values()) if (m.zq === t.id && m.alive && !m.retreat) n++;
+          if (n < 14) this.spawnZoneMutt(t);
+          t.zoneSpawnT = Math.max(1.2, 7 - t.outT * 0.14);
+        }
+      } else { t.outT = Math.max(0, t.outT - dt * 3); t.zoneSpawnT = 0; }
+    }
+  }
+  spawnZoneMutt(t) {
+    const Z = this.zone, r = Math.random();
+    const kind = t.outT > 18 && r < 0.15 ? 'herder' : r < 0.5 ? 'bird' : r < 0.82 ? 'wolf' : 'wisp';
+    let dx = t.pos.x - Z.x, dz = t.pos.z - Z.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    const a = (Math.random() - 0.5) * 1.6, ca = Math.cos(a), sa = Math.sin(a), ox = dx * ca - dz * sa, oz = dx * sa + dz * ca;
+    const dist = kind === 'wisp' ? 22 : 28 + Math.random() * 10;
+    const x = clamp(t.pos.x + ox * dist, -480, 480), z = clamp(t.pos.z + oz * dist, -480, 480);
+    const n = kind === 'bird' ? 3 : 1;
+    for (let i = 0; i < n; i++) {
+      const m = this.addMutt('m' + (this.muttSeq++), x + (Math.random() - 0.5) * 4, z + (Math.random() - 0.5) * 4, kind);
+      m.zq = t.id; m.life = kind === 'wisp' ? 45 : 120;
+      if (i === 0) this.beastSnd(kind === 'bird' ? 'caw' : kind === 'wisp' ? 'hiss' : 'howl', m.pos);
     }
   }
 
@@ -1629,6 +1781,20 @@ function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 function fmtTime(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 const RING_GEO = new THREE.RingGeometry(0.42, 0.5, 32);
 const RING_MAT = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+class Wisp {
+  constructor() {
+    this.obj = new THREE.Group(); this.mats = []; this.flash = 0; this.t = Math.random() * 10; this.parts = [];
+    for (let i = 0; i < 9; i++) {
+      const mat = new THREE.SpriteMaterial({ map: fogTexture(), color: 0x7fd43a, transparent: true, opacity: 0.42, depthWrite: false });
+      const sp = new THREE.Sprite(mat); sp.userData.o = [(Math.random() - 0.5) * 4, Math.random() * 5, (Math.random() - 0.5) * 4, Math.random() * 6];
+      sp.scale.setScalar(3 + Math.random() * 3); this.obj.add(sp); this.parts.push(sp);
+    }
+  }
+  update(dt, s) {
+    this.t += dt; const fade = Math.min(1, (s.life ?? 10) / 2.5);
+    for (const p of this.parts) { const o = p.userData.o; p.position.set(o[0] + Math.sin(this.t * 0.7 + o[3]) * 0.8, o[1] + Math.sin(this.t * 0.5 + o[3]) * 0.6, o[2] + Math.cos(this.t * 0.6 + o[3]) * 0.8); p.material.opacity = 0.42 * fade; }
+  }
+}
 let FOG_TEX = null;
 function fogTexture() {
   if (FOG_TEX) return FOG_TEX;

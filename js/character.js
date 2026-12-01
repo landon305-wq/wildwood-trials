@@ -487,3 +487,35 @@ export class Rabbit {
     this.body.position.y = 0.15 + hop; this.obj.children.forEach((c, i) => { if (i > 0) c.position.y = [0, 0.25, 0.37, 0.37, 0.17][i] + hop; });
   }
 }
+
+// ---------------- Crow mutt (flying) ----------------
+export class Bird {
+  constructor() {
+    const fur = surfaceTex('fur');
+    const m = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.55, map: fur, bumpMap: fur, bumpScale: 1.2 });
+    const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), m); torso.scale.set(0.8, 0.75, 1.5); body.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 9), m); head.position.set(0, 0.07, 0.25); body.add(head);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.13, 8), new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.3 }));
+    beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.05, 0.37); body.add(beak);
+    const eyeM = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff2a10, emissiveIntensity: 3 });
+    for (const x of [0.045, -0.045]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), eyeM); e.position.set(x, 0.1, 0.31); body.add(e); }
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 6), m); tail.scale.set(0.9, 0.12, 1.2); tail.position.set(0, 0.01, -0.3); body.add(tail);
+    const wing = () => { const p = new THREE.Group(), w = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 6), m); w.scale.set(1.8, 0.08, 0.85); w.position.x = 0.4; p.add(w); return p; };
+    this.wl = wing(); this.wl.position.set(0.07, 0.05, 0.02); body.add(this.wl);
+    this.wr = wing(); this.wr.rotation.y = Math.PI; this.wr.position.set(-0.07, 0.05, 0.02); body.add(this.wr);
+    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    g.scale.setScalar(1.7);
+    this.obj = g; this.body = body; this.mats = [m]; this.flash = 0; this.t = Math.random() * 10;
+  }
+  update(dt, s) {
+    this.t += dt;
+    if (s.dead) { const d = Math.min(1, s.deadT / 0.4); this.body.rotation.z = Math.PI / 2 * d; this.wl.rotation.z = 0.3; this.wr.rotation.z = -0.3; return; }
+    const diving = s.attackT > 0 || s.diving;
+    const f = Math.sin(this.t * (diving ? 9 : 15)) * (diving ? 0.25 : 0.9);
+    this.wl.rotation.z = f + (diving ? 0.6 : 0); this.wr.rotation.z = -f - (diving ? 0.6 : 0);
+    this.body.rotation.x = diving ? 0.5 : Math.sin(this.t * 2) * 0.05;
+    this.body.position.y = Math.sin(this.t * 15) * 0.03;
+    if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); for (const mm of this.mats) mm.emissive.setRGB(this.flash * 0.6, 0, 0); }
+  }
+}

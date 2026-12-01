@@ -357,13 +357,14 @@ export class AudioEngine {
   cannon() {
     const ctx = this.ctx; if (!ctx) return;
     if (this.playCustom('cannon', { gain: 1.6, pan: 0 })) return;
-    const t = ctx.currentTime, bus = this.loudBus(1.6);
+    const t = ctx.currentTime, bus = this.loudBus(2.6);
     bus.connect(this.verbIn);
     this.noise(t, 0.12, 'highpass', 600, 1.4, bus);
     this.noise(t, 4.5, 'lowpass', 130, 2.6, bus, 0.7, 25);
     this.tone(t, 'sine', 58, 20, 3.0, 2.4, bus);
     this.tone(t, 'triangle', 110, 32, 0.9, 1.4, bus);
     this.noise(t + 0.25, 3.5, 'lowpass', 70, 1.2, bus, 0.5);
+    this.tone(t + 0.02, 'sine', 42, 18, 3.5, 2.0, bus); // extra sub-bass weight
   }
   howl(pos) {
     const ctx = this.ctx; if (!ctx) return;
