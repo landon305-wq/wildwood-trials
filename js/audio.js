@@ -21,7 +21,30 @@ export class AudioEngine {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.noiseBuf = nb;
     this.sched = setInterval(() => this.tick(), 60);
+    this.loadCustom();
     this.nextBeat = 0; this.beat = 0; this.loop = 0;
+  }
+  // Custom sounds: list files in sounds/sounds.json, e.g. { "cannon": "cannon.mp3", "voice_scream": ["s1.wav", "s2.wav"] }.
+  // Any listed key replaces the synthesized sound of the same name (one file is picked at random if several).
+  async loadCustom(base = 'sounds/') {
+    this.custom = {};
+    try {
+      const r = await fetch(base + 'sounds.json', { cache: 'no-cache' }); if (!r.ok) return;
+      const man = await r.json();
+      for (const [k, v] of Object.entries(man)) {
+        if (k.startsWith('_')) continue;
+        this.custom[k] = [];
+        for (const f of (Array.isArray(v) ? v : [v])) {
+          try { const ab = await (await fetch(base + f)).arrayBuffer(); this.custom[k].push(await this.ctx.decodeAudioData(ab)); } catch (e) { console.warn('Could not load sound', f); }
+        }
+      }
+    } catch (e) { }
+  }
+  playCustom(key, sp, vol = 1, rate = 1) {
+    const l = this.custom && this.custom[key]; if (!l || !l.length || !sp) return false;
+    const src = this.ctx.createBufferSource(); src.buffer = l[Math.floor(Math.random() * l.length)];
+    src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+    src.connect(this.out({ gain: sp.gain * vol, pan: sp.pan })); src.start(); return true;
   }
   impulse(sec, decay) {
     const ctx = this.ctx, n = ctx.sampleRate * sec, b = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -49,7 +72,8 @@ export class AudioEngine {
     this.ambienceTick();
   }
   playBeat(b, t, spb) {
-    if (this.mode !== 'menu') return; // in-match: no music, only the sounds of the arena
+    if (this.mode !== 'menu') { if (this.musicSrc) { try { this.musicSrc.stop(); } catch (e) { } this.musicSrc = null; } return; } // in-match: no music
+    if (this.custom?.menu_music?.length) { if (!this.musicSrc) { const s = this.ctx.createBufferSource(); s.buffer = this.custom.menu_music[0]; s.loop = true; s.connect(this.music); s.start(); this.musicSrc = s; } return; }
     const bar = Math.floor(b / 4) % 8, beat = b % 4;
     const CH = [[50, 53, 57], [46, 50, 53], [53, 57, 60], [48, 52, 55], [50, 53, 57], [46, 50, 53], [55, 58, 62], [57, 61, 64]];
     const BASS = [38, 34, 41, 36, 38, 34, 43, 45];
@@ -208,6 +232,7 @@ export class AudioEngine {
     if (f0 < 20) f0 *= 125;
     const range = { grunt: 30, pain: 55, scream: 115, breath: 14 }[kind] || 60;
     const sp = this.spatial(pos, range); if (!sp) return;
+    if (this.playCustom('voice_' + kind + (f0 > 165 ? '_high' : '_low'), sp) || this.playCustom('voice_' + kind, sp, 1, f0 > 165 ? 1.12 : 0.9)) return;
     const o = this.out(sp), t = ctx.currentTime + 0.005, r = Math.random, pick = (a) => a[Math.floor(r() * a.length)];
     if (kind === 'breath') { this.noise(t, 0.35, 'bandpass', 1100, 0.12, o, 1.5); this.noise(t + 0.45, 0.4, 'bandpass', 800, 0.1, o, 1.5); return; }
     const VOW = {
@@ -247,6 +272,7 @@ export class AudioEngine {
   // countdown end: an eerie wailing siren (two detuned sweeping saws, partly ring-modulated)
   siren() {
     const ctx = this.ctx; if (!ctx) return;
+    if (this.playCustom('siren', { gain: 1, pan: 0 })) return;
     const t = ctx.currentTime, g = ctx.createGain(), lp = ctx.createBiquadFilter();
     lp.type = 'lowpass'; lp.frequency.value = 2400; lp.connect(g); g.connect(this.sfx); g.connect(this.verbIn);
     this.env(g, t, 0.15, 0.4, 2.9, 0.9);
@@ -263,6 +289,7 @@ export class AudioEngine {
   howl(pos) {
     const ctx = this.ctx; if (!ctx) return;
     const sp = this.spatial(pos, 260); if (!sp) return;
+    if (this.playCustom('howl', sp)) return;
     const o = this.out(sp), t = ctx.currentTime;
     for (const [f, d] of [[1, 0], [1.5, 0.02]]) {
       const s = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter(); s.type = 'sawtooth'; lp.type = 'lowpass'; lp.frequency.value = 1400;
@@ -276,6 +303,7 @@ export class AudioEngine {
     const sp = this.spatial(pos, global ? 1e9 : { bow: 80, bark: 110, caw: 90, howl: 200, growl: 60 }[name] || 55); if (!sp) return;
     if (global) { sp.gain = 1; sp.pan = 0; }
     sp.gain *= vol;
+    if (this.playCustom(name, sp)) return;
     const o = this.out(sp), t = ctx.currentTime;
     switch (name) {
       case 'swing': this.noise(t, 0.2, 'bandpass', 500, 0.35, o, 1.5, 2400); break;
@@ -312,6 +340,9 @@ export class AudioEngine {
       case 'parry': for (const [f, v] of [[1350, .35], [1980, .25], [2760, .18], [3900, .1]]) this.tone(t, 'sine', f, f * 0.98, 0.7, v, o); this.noise(t, 0.04, 'highpass', 4000, 0.6, o); o.connect(this.verbIn); break;
       case 'bell': for (let i = 0; i < 3; i++) for (const [f, v] of [[392, .3], [784, .18], [1176, .1], [1568, .06]]) this.tone(t + i * 1.1, 'sine', f, f, 2.6, v, o, 0.005); o.connect(this.verbIn); break;
       case 'hiss': this.noise(t, 3.5, 'highpass', 2500, 0.25, o, 0.5); break;
+      case 'chop': this.tone(t, 'triangle', 210, 95, 0.16, 0.55, o); this.noise(t, 0.12, 'bandpass', 1300, 0.5, o, 1.5); this.noise(t + 0.05, 0.5, 'highpass', 3000, 0.12, o, 0.5); break;
+      case 'dunk': this.noise(t, 0.5, 'bandpass', 900, 0.5, o, 0.8, 300); for (let i = 0; i < 5; i++) this.tone(t + 0.15 + i * 0.09, 'sine', 300 + Math.random() * 300, 700, 0.06, 0.15, o); break;
+      case 'gasp': this.noise(t, 0.35, 'bandpass', 1400, 0.3, o, 1.2, 700); break;
       case 'armor': this.tone(t, 'square', 420, 300, 0.08, 0.15, o); this.noise(t, 0.08, 'bandpass', 2500, 0.3, o, 2); break;
       case 'climb': this.noise(t, 0.12, 'bandpass', 900, 0.15, o, 1.2); break;
       case 'ignite': this.noise(t, 0.6, 'bandpass', 600, 0.3, o, 0.8, 2000); break;

@@ -150,6 +150,8 @@ const howToHtml = `<h2>How to Play</h2>
 <kbd>F / G</kbd><span>Eat food / drink from canteen</span>
 <kbd>T</kbd><span>Climb a tree (stand at the trunk). <kbd>W/S</kbd> climb up/down, <kbd>T</kbd> let go. Perched tributes are hard to spot and mutts can't reach them</span>
 <kbd>Z</kbd><span>Sleep / wake. Restores your Rest bar. Safer up a tree or next to a campfire</span>
+<kbd>C</kbd><span>In deep water: dive under (arrows can't reach you, but watch your Breath). <kbd>V</kbd> on a swimmer holds them under</span>
+<kbd>Attack a tree</kbd><span>Shakes anyone climbing it. Axes shake hardest; enough shaking knocks a perched tribute down</span>
 <kbd>B</kbd><span>Build a campfire (cook raw meat with <kbd>E</kbd>, sleep better). Its smoke can give you away</span>
 <kbd>X</kbd><span>Drop weapon · <kbd>Tab</kbd> backpack · <kbd>M</kbd> map · <kbd>Enter</kbd> chat · <kbd>Esc</kbd> pause</span>
 </div>

@@ -120,6 +120,7 @@ input[type=range]{accent-color:var(--gold);width:180px}
 .st .sbar div{background:linear-gradient(90deg,#5f8f2c,var(--st))}
 .hu .sbar div{background:linear-gradient(90deg,#a2621a,var(--hu))}
 .th .sbar div{background:linear-gradient(90deg,#1d6a9c,var(--th))}
+.br .sbar div{background:linear-gradient(90deg,#1b7f8c,#7ee6f0)}
 .en .sbar div{background:linear-gradient(90deg,#4b3a8c,#9a86e8)}
 #injuries span.a{background:rgba(160,170,180,.18);border-color:rgba(190,200,210,.5);color:#e6ecf2}
 .stat.low label{color:#ff7a6a;animation:blink 1s infinite}

@@ -11,7 +11,9 @@ A third-person survival arena game that runs in the browser. 24 tributes (player
 - **16 melee and ranged weapons** (no guns): knife, throwing knives, machete, longsword, sickle, hatchet, battle axe, spear, trident, spiked mace, club, hunting bow, longbow, crossbow, slingshot, blowgun. Head hits, backstabs, blocking, and throwable weapons. Arrows can be recovered.
 - **No fire ring.** Stray too far from every other tribute *and* the Cornucopia and crows start cawing around you. Then a **herder mutt** hunts you down, driving you back toward them. You can kill it, but it's risky. Mutt packs, toxic fog, a feast at the Cornucopia, and sponsor parachute drops also push players together.
 - **Hunting & camping:** rabbits, deer and boars (which fight back). Butcher kills for meat and cook it at a campfire you build.
-- **Sleep & tree climbing:** a Rest stat that you restore by sleeping. Climb trees to perch out of reach of mutts and shoot from above.
+- **Sleep & tree climbing:** a Rest stat that you restore by sleeping. Climb trees to perch out of reach of mutts and shoot from above. Others can climb up after you or chop and shake the trunk until you fall.
+- **Water combat:** fight while swimming (no bows or blocking), dive under to dodge arrows while watching your Breath, and grab swimmers to hold them under.
+- **Custom sounds:** drop audio files into `sounds/` and list them in `sounds/sounds.json` to replace any built-in sound.
 - **Combat:** quick attacks with several variations per weapon, hold-to-charge power attacks that break guards, blocking with timed parries that stagger the attacker, dodge rolls with i-frames, grabs that throw enemies to the ground, hold-to-aim weapon throws, and flinch/knockdown reactions.
 - **Audio-first:** almost no on-screen text during matches (you can turn it on in Settings). Events are heard instead: crows, howls, barking mutts, feast bells, cannons.
 - **Body armor:** leather armor, scale mail and iron helmets that show on your character and wear down as they absorb hits.

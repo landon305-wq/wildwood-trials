@@ -95,6 +95,7 @@ export class Hud {
     this.el.clock.textContent = `${isNight ? '☾ Night' : '☀ Day'} ${day}`;
     // bars
     const v = [me.hp, me.stam, me.hunger, me.thirst, me.energy];
+    const br = document.querySelector('#stats .br'); if (br) { br.style.display = me.breath < 99.5 ? '' : 'none'; br.querySelector('.sbar div').style.width = Math.max(0, me.breath) + '%'; br.classList.toggle('low', me.breath < 30); }
     this.bars.forEach((b, i) => { b.querySelector('.sbar div').style.width = Math.max(0, v[i]) + '%'; b.classList.toggle('low', v[i] < 25); });
     // injuries
     const I = me.inj, tags = [];

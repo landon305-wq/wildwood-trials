@@ -34,7 +34,7 @@ class Tribute {
     this.grounded = true; this.swim = false; this.loaded = false; this.stamUse = 0; this.bleedT = 0; this.deadT = 0; this.channel = null;
     this.sleeping = false; this.climb = null; this.isoT = 0; this.isoWarned = false; this.herder = null; this.herderCd = 0; this.dN = 0;
     this.screamT = 0; this.breathT = 0; this.painT = 0; this.fireId = null;
-    this.charge = 0; this.queueT = 0; this.rollT = 0; this.rollDir = { x: 0, z: 1 }; this.knockT = 0; this.getUpT = 0; this.flinchT = 0; this.blockStart = 0; this.throwAimT = 0; this.cawT = 0;
+    this.charge = 0; this.queueT = 0; this.rollT = 0; this.rollDir = { x: 0, z: 1 }; this.knockT = 0; this.getUpT = 0; this.flinchT = 0; this.blockStart = 0; this.throwAimT = 0; this.cawT = 0; this.shakeAcc = 0; this.breath = 100; this.dive = false; this.dunkT = 0;
     let h = 0; for (const c of d.id + d.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     const fem = (h >> 3) % 2 === 0, vr = (h % 1000) / 1000;
     this.f0 = fem ? 188 + vr * 45 : 98 + vr * 38;
@@ -266,6 +266,7 @@ export class Game {
     // --- climbing ---
     if (t.climb) {
       const C = t.climb, tr = C.c;
+      t.shakeAcc = Math.max(0, t.shakeAcc - 10 * dt);
       if (c.jump || t.stam <= 0) { this.releaseClimb(t, true); }
       else {
         if (!C.perched) {
@@ -290,7 +291,12 @@ export class Game {
       }
     }
     const w = t.wdef;
-    t.swim = W.waterDepth(t.pos.x, t.pos.z) > 1.15;
+    const wd = W.waterDepth(t.pos.x, t.pos.z);
+    t.swim = wd > 1.15;
+    if (t.dunkT > 0) { t.dunkT -= dt; c = blankCtrl(); }
+    t.dive = t.swim && (c.crouch || t.dunkT > 0) && wd > 2.0;
+    if (t.dive) { t.breath -= dt * (t.dunkT > 0 ? 16 : 9); if (t.breath <= 0) { t.breath = 0; t.hp -= 6 * dt; if (t.hp <= 0) { const rc = this.time - t.lastHitT < 12 ? t.lastHitBy : null; this.kill(t, rc, rc ? 'was drowned' : 'drowned'); return; } } }
+    else { if (t.breath < 40 && t.swim && !t.gasped) { t.gasped = true; this.audio.play('gasp', t.pos); } if (t.breath > 60) t.gasped = false; t.breath = Math.min(100, t.breath + dt * 30); }
     t.crouch = c.crouch && !t.swim;
     const moving = Math.hypot(c.mx, c.mz) > 0.1;
     const canSprint = c.sprint && moving && t.stam > 4 && !t.inj.leg && !t.crouch && !c.aim && !t.swim && !t.block;
@@ -315,7 +321,7 @@ export class Game {
     if (t.rollT > 0) { t.rollT -= dt; const rs = 7.4 * Math.min(1, t.rollT / 0.2 + 0.35); t.vel.x = t.rollDir.x * rs; t.vel.z = t.rollDir.z * rs; }
     if (canSprint) { t.stam -= 13 * dt; t.stamUse = 0.8; }
     if (c.jump && t.grounded && !t.swim && t.stam > 10 && !cd && !t.inj.leg) { t.vel.y = 7.2; t.grounded = false; t.stam -= 10; t.stamUse = 0.8; }
-    if (t.swim) { t.vel.y = (-1.25 - t.pos.y) * 4; t.grounded = false; if (!t.wasSwim) this.audio.play('splash', t.pos); }
+    if (t.swim) { t.vel.y = ((t.dive ? Math.max(-2.7, W.heightAt(t.pos.x, t.pos.z) + 0.4) : -1.25) - t.pos.y) * 4; t.grounded = false; if (!t.wasSwim) this.audio.play('splash', t.pos); }
     else t.vel.y -= 22 * dt;
     t.wasSwim = t.swim;
     t.pos.addScaledVector(t.vel, dt);
@@ -333,7 +339,7 @@ export class Game {
     t.pitch = c.aimPoint ? Math.atan2(c.aimPoint.y - (t.pos.y + 1.5), Math.hypot(c.aimPoint.x - t.pos.x, c.aimPoint.z - t.pos.z)) : 0;
     this.staminaTick(t, dt);
     t.cd -= dt;
-    if (t.swim || t.channel || cd || t.sleeping || t.rollT > 0 || t.knockT > 0 || t.getUpT > 0) { t.draw = 0; t.block = false; t.aiming = false; t.charge = 0; t.throwAimT = 0; if (t.action && t.action.t < 1) this.advanceAction(t, dt); return; }
+    if (t.dive || t.channel || cd || t.sleeping || t.rollT > 0 || t.knockT > 0 || t.getUpT > 0) { t.draw = 0; t.block = false; t.aiming = false; t.charge = 0; t.throwAimT = 0; if (t.action && t.action.t < 1) this.advanceAction(t, dt); return; }
     this.combat(t, c, dt);
     t.stepAcc += Math.hypot(t.vel.x, t.vel.z) * dt;
     if (t.stepAcc > (t.sprint ? 2.2 : 1.7) && t.grounded) { t.stepAcc = 0; this.audio.play('step', t.pos, t.crouch ? 0.3 : t === this.me ? 0.6 : 1); }
@@ -372,7 +378,8 @@ export class Game {
   }
   fallDamage(t, v) {
     const dmg = (v - 13) * 7;
-    this.applyDamage(t, { amt: dmg, loc: 'leg', from: null, cause: 'fell to their death', fall: true });
+    const shaker = this.time - t.lastHitT < 6 ? t.lastHitBy : null;
+    this.applyDamage(t, { amt: dmg, loc: 'leg', from: shaker, cause: shaker ? 'was shaken out of a tree' : 'fell to their death', fall: true });
     if (v > 16 && Math.random() < 0.5 + (v - 16) * 0.15) { t.inj.leg = true; this.audio.play('break', t.pos); if (t === this.me) this.hud.announce('', 'You broke your leg. Use a splint (Q).', 3); }
   }
   survival(t, dt) {
@@ -409,6 +416,10 @@ export class Game {
   // ---------------- combat ----------------
   combat(t, c, dt) {
     const w = t.wdef, wt = t.weapon.t;
+    if (t.swim) { // treading water: no bows, no blocking, no big two-handers (spears and tridents still thrust)
+      if (['bow', 'crossbow', 'blow'].includes(w.kind) || (w.twoHand && w.anim !== 'thrust')) { t.draw = 0; t.aiming = false; t.block = false; t.charge = 0; if (t.action) this.advanceAction(t, dt); return; }
+      c = { ...c, block: false, dodge: false };
+    }
     if (t.action) this.advanceAction(t, dt);
     const wasBlock = t.block;
     t.block = !!(c.block && w.kind === 'melee' && !t.action && t.stam > 5 && !(t.charge > 0));
@@ -492,7 +503,7 @@ export class Game {
     else { anim = list[Math.floor(Math.random() * list.length)]; if (anim === t.lastAnim && list.length > 1) anim = list[(list.indexOf(anim) + 1) % list.length]; }
     t.lastAnim = anim;
     const heavy = power || HEAVY_ANIMS.has(anim);
-    const dur = w.cd * (t.inj.arm ? 1.25 : 1) * (t.stam < 20 ? 1.3 : 1) * (anim === 'overhead' ? 1.1 : 1) * (power ? 1.2 : 1);
+    const dur = w.cd * (t.inj.arm ? 1.25 : 1) * (t.stam < 20 ? 1.3 : 1) * (anim === 'overhead' ? 1.1 : 1) * (power ? 1.2 : 1) * (t.swim ? 1.35 : 1);
     t.action = { anim, t: 0, dur, hitAt: heavy ? 0.54 : 0.48, fired: false, kind: 'melee', power };
     t.cd = dur; t.stam -= w.stam * (power ? 1.8 : 1); t.stamUse = 1;
     this.audio.play(heavy ? 'heavySwing' : 'swing', t.pos, 0.8);
@@ -501,6 +512,22 @@ export class Game {
   startThrow(t, wt, aimPoint, power) {
     t.action = { anim: 'throw', t: 0, dur: 0.5, hitAt: 0.42, fired: false, kind: 'throwWeapon', wt, aimPoint, power };
     t.cd = 0.6; t.stam -= 10; t.stamUse = 1; t.throwAimT = 0; this.audio.voice('grunt', t.pos, t.f0);
+  }
+  // hitting a trunk shakes anyone climbing it; enough shaking knocks a perched tribute out
+  upTree(o) { return this.isSim(o) ? !!o.climb : !!(o.remote.flags & 1536); }
+  chopTree(t, w) {
+    const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
+    const tr = this.world.nearestTree(t.pos.x + fx * 1.1, t.pos.z + fz * 1.1, 0.9);
+    if (!tr || t.climb) return;
+    const power = !!(t.action && t.action.power), axe = ['hatchet', 'baxe'].includes(t.weapon.t);
+    const shake = (axe ? 38 : t.weapon.t === 'fists' ? 9 : 20) * (power ? 1.8 : 1) * (t.weapon.t === 'baxe' ? 1.5 : 1);
+    this.audio.play('chop', tmpV.set(tr.x, t.pos.y + 1.2, tr.z));
+    this.particles.emit(new THREE.Vector3(tr.x, t.pos.y + 1.2, tr.z), 6, 0x6b4a2a, 3, 0.03, 0.6, 9);
+    this.particles.emit(new THREE.Vector3(tr.x, tr.base + 5, tr.z), 10, 0x3f7a2a, 2, 0.05, 1.6, 2);
+    for (const o of this.tributes) {
+      if (o === t || !o.alive || !this.upTree(o) || Math.hypot(o.pos.x - tr.x, o.pos.z - tr.z) > tr.r + 0.9) continue;
+      this.dealDamage(o, { amt: 0, shake, from: t.id }, t);
+    }
   }
   grabHit(t) {
     const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw); let best = null, bd = 1.8;
@@ -513,7 +540,8 @@ export class Game {
     }
     if (!best) return;
     const dx = (best.pos.x - t.pos.x) / (bd || 1), dz = (best.pos.z - t.pos.z) / (bd || 1);
-    this.dealDamage(best, { amt: 6, from: t.id, loc: 'torso', melee: true, grab: true, knock: 1.7, cause: 'was thrown down and finished off', dir: { x: dx * 1.8, z: dz * 1.8 } }, t);
+    if (best.swim) this.dealDamage(best, { amt: 3, from: t.id, loc: 'torso', melee: true, grab: true, dunk: 2.2, cause: 'was drowned', dir: { x: dx * 0.5, z: dz * 0.5 } }, t);
+    else this.dealDamage(best, { amt: 6, from: t.id, loc: 'torso', melee: true, grab: true, knock: 1.7, cause: 'was thrown down and finished off', dir: { x: dx * 1.8, z: dz * 1.8 } }, t);
     this.audio.play('grab', best.pos);
   }
   removeWeapon(t, idx) { t.inv.w.splice(idx, 1); if (t.inv.sel >= t.inv.w.length || t.inv.sel === idx) t.inv.sel = 0; t.draw = 0; }
@@ -540,12 +568,14 @@ export class Game {
       if (h.o.yaw !== undefined && !h.o.isMutt) { const ofx = Math.sin(h.o.yaw), ofz = Math.cos(h.o.yaw); if (ofx * h.dx + ofz * h.dz > 0.4) amt *= 1.35; }
       if (h.o.sleeping) amt *= 1.5;
       if (h.o.knockT > 0) amt *= 1.3;
+      if (t.swim) amt *= 0.85; if (h.o.dunkT > 0) amt *= 1.25;
       const power = !!(t.action && t.action.power); if (power) amt *= 1.6;
       if (anim === 'overhead') amt *= 1.12; else if (WIDE_ANIMS.has(anim)) amt *= 0.92;
       if (t.weapon.t === 'arrow' && Math.random() < 0.25) { t.inv.ammo.arrow = Math.max(0, t.inv.ammo.arrow - 1); if (t === this.me) this.hud.announce('', 'Your arrow snapped!', 1.2); this.audio.play('break', t.pos, 0.5); }
       this.dealDamage(h.o, { amt, from: t.id, loc, bleed: w.bleed, blunt: (w.blunt || 0) + (power ? 0.15 : 0), cause: w.name, dir: { x: h.dx * (power ? 1.6 : 1), z: h.dz * (power ? 1.6 : 1) }, melee: true, guardBreak: power }, t);
       this.audio.play(w.bleed > 0.2 ? 'slashHit' : 'hit', h.o.pos);
     }
+    if (!cands.length && !t.swim) this.chopTree(t, w);
   }
   fire(t, wt, power, aimPoint, thrownWeapon = false) {
     const w = WEAPONS[wt], fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
@@ -603,6 +633,7 @@ export class Game {
         if (!p.sim && !['arrow', 'stone', 'dart'].includes(p.kind)) { this.group.remove(p.mesh); this.projs.splice(i, 1); continue; }
         p.pos.copy(stuckAt); p.mesh.position.copy(stuckAt); p.stuck = true; p.life = inWater ? 0.1 : 25; continue;
       }
+      if (!p.wet && p.pos.y < 0 && W.waterDepth(p.pos.x, p.pos.z) > 0.3) { p.wet = true; p.vel.multiplyScalar(0.18); p.dmg = (p.dmg || 0) * 0.25; this.audio.play('splash', p.pos, 0.4); }
       if (p.life <= 0 || Math.abs(p.pos.x) > 520 || Math.abs(p.pos.z) > 520) { this.group.remove(p.mesh); this.projs.splice(i, 1); continue; }
       p.mesh.position.copy(p.pos);
       const dir = tmpV.copy(p.vel).normalize();
@@ -656,6 +687,14 @@ export class Game {
   }
   applyDamage(t, d) {
     if (!t.alive || this.phase === 'countdown') return;
+    if (d.shake) {
+      if (!t.climb) return;
+      t.shakeAcc += d.shake; t.lastHitBy = d.from; t.lastHitT = this.time; t.lastCause = 'was shaken out of a tree';
+      if (t === this.me) this.shake = Math.max(this.shake, 0.6);
+      if (!t.climb.perched || t.shakeAcc >= 100) { t.shakeAcc = 0; t.sleeping = false; this.releaseClimb(t, true); t.flinchT = 0.5; this.voice(t, 'pain'); }
+      return;
+    }
+    if (d.dunk) { if (t.swim) { t.dunkT = d.dunk; t.breath = Math.max(0, t.breath - 30); t.action = null; t.charge = 0; this.audio.play('dunk', t.pos); if (d.from) { t.lastHitBy = d.from; t.lastHitT = this.time; t.lastCause = d.cause; } t.model.hurt(); } return; }
     if (d.stagger) { t.action = null; t.charge = 0; t.cd = Math.max(t.cd, d.stagger); t.flinchT = 0.6; if (t === this.me) this.shake = Math.max(this.shake, 0.4); return; }
     if (t.rollT > 0.08 && d.melee) { this.audio.play('roll', t.pos, 0.4); return; } // dodged
     let amt = d.amt, blocked = false, bleedMul = 1;
@@ -999,6 +1038,7 @@ export class Game {
     t.sleeping = !!(R.flags & 256);
     t.knockT = R.flags & 2048 ? 1 : 0; t.charge = R.flags & 4096 ? 0.8 : 0; t.throwAimT = R.flags & 8192 ? 0.5 : 0; t.flinchT = R.flags & 16384 ? 0.2 : 0;
     if (R.flags & 32768) { if (!t.rRoll) t.rRoll = this.time; } else t.rRoll = 0;
+    t.dive = !!(R.flags & 65536);
     t.draw = R.draw;
     if (R.anim) { R.at += dt / Math.max(0.1, R.dur); if (R.at > 1) R.anim = 0; }
     if (t.inv.w[0].t !== R.wt) t.inv.w = [{ t: R.wt, n: 1 }];
@@ -1085,7 +1125,12 @@ export class Game {
         else if (facing && B.react <= 0) { c.attackPressed = true; B.react = this.diff.react + 0.3; this.rerollAim(t, dist); }
       } else {
         const reach = w.reach * 0.85;
-        if (dist > reach) { goal = [e.pos.x, e.pos.z]; sprint = dist > 7 && t.stam > 35; }
+        const etree = !e.isMutt && this.upTree(e) && e.pos.y - p.y > 1.6 ? this.world.nearestTree(e.pos.x, e.pos.z, 1.5) : null;
+        if (etree) {
+          const tdx = etree.x - p.x, tdz = etree.z - p.z, td = Math.hypot(tdx, tdz);
+          c.faceYaw = Math.atan2(tdx, tdz); B.goalKind = 'tree';
+          if (td > etree.r + 1.0) goal = [etree.x, etree.z]; else { goal = null; if (t.cd <= 0 && B.react <= 0) { if (Math.random() < 0.3 && t.stam > 50) c.power = true; else c.attackPressed = true; B.react = 0.3 + Math.random() * 0.4; } }
+        } else if (dist > reach) { goal = [e.pos.x, e.pos.z]; sprint = dist > 7 && t.stam > 35; }
         else {
           goal = null; B.strafeT -= dt; if (B.strafeT <= 0) { B.strafeT = 0.6 + Math.random(); B.strafe = Math.random() < 0.5 ? 1 : -1; }
           c.mx = -dz / dist * B.strafe * 0.5; c.mz = dx / dist * B.strafe * 0.5;
@@ -1484,7 +1529,7 @@ export class Game {
     let f = 0; if (t.crouch) f |= 1; if (t.block) f |= 2; if (t.swim) f |= 4; if (t.alive) f |= 8; if (t.grounded) f |= 16; if (t.aiming) f |= 32; if (t.channel) f |= 64;
     const wd = t.wdef; if (wd.ammo && t.inv.ammo[wd.ammo] > 0) f |= 128;
     if (t.sleeping) f |= 256; if (t.climb && !t.climb.perched) f |= 512; if (t.perched) f |= 1024;
-    if (t.knockT > 0) f |= 2048; if (t.charge > 0.3) f |= 4096; if (t.throwAimT > 0.1) f |= 8192; if (t.flinchT > 0) f |= 16384; if (t.rollT > 0) f |= 32768;
+    if (t.knockT > 0) f |= 2048; if (t.charge > 0.3) f |= 4096; if (t.throwAimT > 0.1) f |= 8192; if (t.flinchT > 0) f |= 16384; if (t.rollT > 0) f |= 32768; if (t.dive) f |= 65536;
     return [t.id, r2(t.pos.x), r2(t.pos.y), r2(t.pos.z), r3(t.yaw), r3(t.pitch), f, a ? ANIMS.indexOf(a.anim) + 1 : 0, a ? r3(a.t) : 0, a ? r3(a.dur) : 0, t.weapon.t, Math.round(t.hp), t.kills, r3(t.draw), t.armor.body?.t || 0, t.armor.head ? 1 : 0];
   }
   unpack(t, d) {

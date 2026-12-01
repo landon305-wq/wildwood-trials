@@ -1,0 +1,3 @@
+{
+  "_help": "Map a sound name to a file in this folder (or a list of files to pick from at random). Listed sounds replace the built-in synthesized ones. See README.md for all names."
+}
