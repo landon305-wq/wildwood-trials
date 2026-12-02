@@ -2322,16 +2322,18 @@ function portraitTexture(t, renderer) {
       const S = 256, rt = PORTRAIT_RT || (PORTRAIT_RT = new THREE.WebGLRenderTarget(S, S)); rt.texture.colorSpace = THREE.SRGBColorSpace;
       const sc = new THREE.Scene(); sc.background = new THREE.Color(0x0b1830);
       const h = new Humanoid(t.look || {}); h.update(0.016, { speed: 0, grounded: true, pitch: 0 }); sc.add(h.obj);
-      sc.add(new THREE.HemisphereLight(0xcfe0ff, 0x202030, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.4); dl.position.set(0.6, 2.2, 1.6); sc.add(dl);
-      const rl = new THREE.DirectionalLight(0x88aaff, 1.5); rl.position.set(-1, 1.8, -1); sc.add(rl);
-      const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 10); cam.position.set(0, 1.64, 1.05); cam.lookAt(0, 1.6, 0);
+      // portrait lighting: warm key from above-left, soft fill, cool rim from behind
+      sc.add(new THREE.HemisphereLight(0xfff4ea, 0x4a3a32, 1.3)); const dl = new THREE.DirectionalLight(0xfff0e0, 3.0); dl.position.set(0.9, 2.4, 1.6); sc.add(dl);
+      const fl = new THREE.DirectionalLight(0xffe8d8, 0.9); fl.position.set(-1.2, 1.8, 1.4); sc.add(fl);
+      const rl = new THREE.DirectionalLight(0xbcd0ff, 1.8); rl.position.set(-0.8, 2.2, -1.2); sc.add(rl);
+      const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 10); cam.position.set(0.17, 1.69, 0.98); cam.lookAt(0, 1.61, 0); // head and shoulders, slight three-quarter view
       const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(sc, cam); renderer.setRenderTarget(prev);
       const px = new Uint8Array(S * S * 4); renderer.readRenderTargetPixels(rt, 0, 0, S, S, px);
       const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), img = x.createImageData(S, S);
       for (let y = 0; y < S; y++) img.data.set(px.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
       const tmp = document.createElement('canvas'); tmp.width = tmp.height = S; tmp.getContext('2d').putImageData(img, 0, 0);
       x.save(); x.beginPath(); x.arc(128, 120, 100, 0, Math.PI * 2); x.clip(); x.drawImage(tmp, 0, 0);
-      x.globalCompositeOperation = 'soft-light'; x.fillStyle = 'rgba(90,140,255,0.55)'; x.fillRect(0, 0, S, S); x.restore();
+      x.globalCompositeOperation = 'soft-light'; x.fillStyle = 'rgba(110,150,255,0.22)'; x.fillRect(0, 0, S, S); x.restore();
       x.strokeStyle = 'rgba(255,233,168,0.9)'; x.lineWidth = 4; x.beginPath(); x.arc(128, 120, 102, 0, Math.PI * 2); x.stroke();
       x.fillStyle = 'rgba(255,240,200,0.95)'; x.font = 'bold 22px Georgia, serif'; x.textAlign = 'center'; x.fillText(String(t.name || '').toUpperCase(), 128, 248);
       h.mesh.geometry.dispose(); const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex;

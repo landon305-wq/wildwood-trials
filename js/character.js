@@ -78,7 +78,7 @@ function bodyLofts(L, F, E, colors) {
     // folds where the tunic gathers above the belt
     const fold = 0.0032 * Math.sin(y * 150 + a * 1.7) * gauss(0, y, 0, 1.15, 1, 0.003);
     // scooped neckline at the front: the top edge sits on the chest so the collarbones show
-    const fr = Math.pow(Math.max(0, ca), 1.6), k = fr * sstep(1.465, 1.5, y);
+    const fr = Math.pow(Math.max(0, ca), 3.2), k = fr * sstep(1.465, 1.5, y);
     if (k > 0) {
       const yN = y + ((1.472 + (y - 1.465) * 0.12) - y) * k, P = prof(yN);
       const tx = P[0] * sa, tz = P[2] + P[1] * ca + bustAndPecs(tx, yN, a);
@@ -93,11 +93,16 @@ function bodyLofts(L, F, E, colors) {
   const clav = (x, y, z, a) => {
     const ca = Math.cos(a); if (ca <= 0) return [0, 0];
     const ax = Math.abs(x), ly = 1.507 + (ax - 0.015) * 0.17, onBone = sstep(0.01, 0.03, ax) * sstep(0.17, 0.13, ax);
-    const bump = 0.0075 * Math.exp(-((y - ly) ** 2) / 0.00006) * onBone - 0.006 * gauss(x, y, 0, 1.515, 0.0003, 0.0004);
+    // collarbones (S-curved), the notch and breastbone, the top of the chest muscles, a soft hollow under each collarbone
+    const lyS = ly + 0.004 * Math.sin(sstep(0.02, 0.15, ax) * Math.PI * 2);
+    let bump = 0.014 * Math.exp(-((y - lyS) ** 2) / 0.00005) * onBone - 0.007 * gauss(x, y, 0, 1.515, 0.00025, 0.0004);
+    bump += 0.0025 * Math.exp(-(x * x) / 0.00008) * sstep(1.51, 1.48, y);                                   // breastbone
+    bump -= 0.004 * gauss(ax, y, 0.075, 1.49, 0.0012, 0.00012);                                             // hollow under the collarbone
+    bump += (1 - F) * 0.005 * gauss(ax, y, 0.065, 1.455, 0.0016, 0.0006) - 0.0015 * Math.exp(-(x * x) / 0.00004) * sstep(1.5, 1.46, y); // upper chest muscle, centre line
     return [0, bump * ca + bustAndPecs(x, y, a) * 0.96];
   };
   const sk = (y, s = 0.985) => { const P = prof(y); return [y, P[0] * s, P[1] * s, P[2]]; };
-  out.push([loft(0, [[1.6, 0.046, 0.046, -0.002], [1.575, 0.07, 0.058, -0.004], sk(1.545, 0.99), sk(1.52, 0.985), sk(1.495, 0.975), sk(1.47, 0.95), sk(1.44, 0.93)], torsoW, 28, clav), 'chest', skin, [0, 0, 0]]);
+  out.push([loft(0, [[1.6, 0.046, 0.046, -0.002], [1.575, 0.07, 0.058, -0.004], [1.56, 0.084, 0.063, -0.005], sk(1.545, 0.965), sk(1.53, 0.965), sk(1.515, 0.965), sk(1.5, 0.965), sk(1.485, 0.962), sk(1.47, 0.95), sk(1.455, 0.94), sk(1.44, 0.93)], torsoW, 44, clav), 'chest', skin, [0, 0, 0]]);
   // pelvis (trousers), lower edge follows the thighs
   const pelvisW = (x, y) => { const k = sstep(0.95, 0.83, y) * sstep(0.02, 0.09, Math.abs(x)) * 0.65; return k > 0 ? [['hips', 1 - k], [x > 0 ? 'thL' : 'thR', k]] : [['hips', 1]]; };
   out.push([loft(0, [
@@ -145,8 +150,8 @@ function bodyLofts(L, F, E, colors) {
     const ca = Math.cos(a), sa = Math.sin(a), ax = Math.abs(x);
     let dr = 0;
     if (ca > 0) {
-      const lx = 0.012 + (y - 1.53) * 0.25;
-      dr += 0.0045 * Math.exp(-((ax - lx) ** 2) / 0.00011) * ca;                        // tendons (sternocleidomastoid)
+      const lx = (0.012 + (y - 1.53) * 0.25) * NW;
+      dr += 0.0065 * Math.exp(-((ax - lx) ** 2) / 0.00011) * ca;                        // tendons (sternocleidomastoid)
       dr += (1 - F) * 0.0075 * G2(x, y - 1.618, 0.00011, 0.00018) * ca;                 // Adam's apple
       dr += 0.0022 * G2(x, y - 1.575, 0.0002, 0.0015) * ca;                             // windpipe
       dr -= 0.005 * G2(x, y - 1.528, 0.00012, 0.00008) * ca;                            // notch above the breastbone
@@ -239,6 +244,7 @@ const FACE_COL = '#fefefe', EYE_COL = '#fdfdfd';
 const EYE_COLORS = ['#5a3a1e', '#3d2614', '#6b4a24', '#4f5a2a', '#3f6a6a', '#46607e', '#6c6e70', '#2a1a10'];
 function hash01(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 100000) / 100000; }
 function seeded(seed) { let s = Math.floor(seed * 2147483646) + 1; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+const HEAD_DROP = 0.035;
 const HC = [0, 1.75, 0.005], HR = [0.083, 0.119, 0.104]; // head centre and radii
 const G2 = (dx, dy, sx, sy) => Math.exp(-(dx * dx) / sx - (dy * dy) / sy);
 // every tribute gets their own face: proportions are drawn from a seed stored in their look
@@ -254,7 +260,7 @@ function faceParams(L, F) {
     noseL: r(0.86, 1.18), noseW: r(0.78, 1.32), noseH: r(0.75, 1.3),
     lipF: r(0.7, 1.4) + F * 0.12, mw: r(0.88, 1.12), my: r(-0.0025, 0.0025),
     chin: r(0.6, 1.4), cheek: r(0.4, 1.5), earS: r(0.86, 1.14),
-    neckW: r(0.93, 1.08) * (F < 0.5 ? 1.04 : 0.95),
+    neckW: r(1.2, 1.32) * (F < 0.5 ? 1.06 : 0.95),
   };
 }
 function headGeometry(E) {
@@ -267,7 +273,7 @@ function headGeometry(E) {
     // jaw: holds its width down to the angle of the jaw, then tapers to the chin
     if (y < -0.01) {
       const k1 = sstep(-0.01, -0.072, y), k2 = sstep(-0.072, -0.12, y);
-      const n1 = 0.03 + 0.07 * F + 0.12 * (1 - E.jawW), n2 = 0.27 + 0.04 * F - 0.08 * (E.jawW - 1);
+      const n1 = 0.08 + 0.07 * F + 0.1 * (1 - E.jawW), n2 = 0.25 + 0.04 * F - 0.07 * (E.jawW - 1);
       x *= 1 - n1 * k1 - n2 * k2;
       if (z < 0) z *= 1 - 0.35 * sstep(-0.01, -0.125, y);
     }
@@ -291,7 +297,7 @@ function headGeometry(E) {
     dz += 0.006 * G2(ax - 0.012 * E.noseW, yn + 0.033, 0.00004, 0.00004);                                 // nostril wings
     dz -= 0.0035 * G2(x, yn + 0.043, 0.00025, 0.00002);                                                   // under the nose
     const ym = y - E.my, mw = E.mw * E.mw;
-    dz -= 0.015 * G2(0, ym + 0.062, 1, 0.0014) * Math.exp(-(x * x) / 0.005);                             // mouth sits back from the nose
+    dz -= 0.008 * G2(0, ym + 0.062, 1, 0.002) * Math.exp(-(x * x) / 0.006);                             // mouth sits back from the nose
     dz += (0.004 + 0.0015 * F) * E.lipF * G2(x, ym + 0.0495, 0.00045 * mw, 0.000035) * (1 + 0.25 * G2(ax - 0.007, 0, 0.00003, 1)); // upper lip
     dz += (0.0045 + 0.0015 * F) * E.lipF * G2(x, ym + 0.0625, 0.00038 * mw, 0.00005);                     // lower lip
     dz -= 0.003 * G2(ax - 0.025 * E.mw, ym + 0.0565, 0.00004, 0.00004);                                   // mouth corners
@@ -324,7 +330,7 @@ function faceTexture(L, F, E) {
   for (const s of [-1, 1]) { blob(s * 0.052, -0.022, 62, 'rgba(190,70,60,0.16)'); blob(s * E.ex, -0.004, 34, 'rgba(70,35,45,0.2)'); blob(s * E.ex, 0.022, 40, 'rgba(50,30,25,0.16)'); blob(s * 0.012, 0.002, 18, 'rgba(60,40,40,0.12)'); }
   blob(0, -0.028, 30, 'rgba(200,80,70,0.16)'); blob(0, 0.06, 90, 'rgba(255,240,225,0.07)'); blob(0, -0.1, 50, 'rgba(160,80,70,0.08)');
   // stubble on some of the broad builds
-  if (F < 0.5 && R() < 0.55) for (let i = 0; i < 5200; i++) { const fx = (R() - 0.5) * 0.17, fy = -0.03 - R() * 0.1; if (Math.abs(fx) < 0.03 && fy > -0.078 && fy < -0.045) continue; if (Math.hypot(fx / 0.085, (fy + 0.05) / 0.08) > 1.1) continue; const [px, py] = P(fx, fy); x.fillStyle = rgba(hair.clone().multiplyScalar(0.7), 0.18 + R() * 0.15); x.fillRect(px, py, 1.3, 1.3); }
+  if (F < 0.5 && R() < 0.55) for (let i = 0; i < 5200; i++) { const fx = (R() - 0.5) * 0.17, fy = -0.03 - R() * 0.1; if (Math.abs(fx) < 0.03 && fy > -0.078 && fy < -0.045) continue; if (Math.hypot(fx / 0.085, (fy + 0.05) / 0.08) > 1.1) continue; const [px, py] = P(fx, fy); x.fillStyle = rgba(hair.clone().multiplyScalar(0.7), 0.08 + R() * 0.1); x.fillRect(px, py, 1.2, 1.2); }
   // freckles and moles
   if (R() < 0.4) for (let i = 0; i < 260; i++) { const fx = (R() - 0.5) * 0.15, fy = (R() - 0.6) * 0.07; const [px, py] = P(fx, fy); x.fillStyle = `rgba(110,60,35,${0.15 + R() * 0.3})`; x.beginPath(); x.arc(px, py, 0.8 + R() * 2.2, 0, 7); x.fill(); }
   for (let i = 0; i < 3; i++) { const [px, py] = P((R() - 0.5) * 0.16, (R() - 0.6) * 0.16); x.fillStyle = 'rgba(70,40,25,0.55)'; x.beginPath(); x.arc(px, py, 1.5 + R() * 1.5, 0, 7); x.fill(); }
@@ -348,7 +354,7 @@ function faceTexture(L, F, E) {
     x.beginPath(); x.moveTo(px, py); x.lineTo(px + s * Math.sin(ang) * len, py - Math.cos(ang) * len * 0.6); x.stroke();
   }
   // lips
-  const lipC = skin.clone().lerp(new THREE.Color(lum > 0.5 ? '#b86a66' : '#7a4038'), 0.38 + 0.12 * F);
+  const lipC = skin.clone().lerp(new THREE.Color(lum > 0.5 ? '#b86a66' : '#a2645a'), 0.3 + 0.12 * F);
   const Pl = (fx, fy) => P(fx * E.mw, fy + E.my);
   const L0 = Pl(-0.0255, -0.0560), L1 = Pl(0.0255, -0.0560);
   x.fillStyle = rgba(lipC, 0.9); x.beginPath(); x.moveTo(...L0);
@@ -400,7 +406,7 @@ function buildSkinned(boneDefs, parts, opts = {}) {
     col.set(color);
     geo.computeBoundingBox(); const y0 = geo.boundingBox.min.y, yh = Math.max(1e-3, geo.boundingBox.max.y - y0), py = geo.attributes.position;
     for (let i = 0; i < n; i++) {
-      const k = (py.getY(i) - y0) / yh, ao = 0.78 + 0.22 * Math.min(1, k * 1.6);
+      const k = (py.getY(i) - y0) / yh, ao = color === FACE_COL ? 0.97 + 0.03 * Math.min(1, k * 1.6) : 0.78 + 0.22 * Math.min(1, k * 1.6); // faces are shaded by light, not baked darkening
       c[i * 3] = col.r * ao; c[i * 3 + 1] = col.g * ao; c[i * 3 + 2] = col.b * ao; si[i * 4] = index[bone]; sw[i * 4] = 1;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
@@ -468,8 +474,8 @@ export class Humanoid {
     ];
     // hair
     const cap = (t = 0.52) => S(0.124, 22, 12, 0, PI * 2, 0, PI * t);
-    if (L.style === 'buzz') parts.push([S(0.119, 26, 14, 0, PI * 2, 0, PI * 0.5), 'head', L.hair, [0, 1.756, -0.008], [-0.42, 0, 0], [0.76, 1.03, 0.99]]);
-    else parts.push([cap(), 'head', L.hair, [0, 1.762, -0.008], [-0.42, 0, 0], [0.76, 1.02, 0.99]]);
+    if (L.style === 'buzz') parts.push([S(0.119, 26, 14, 0, PI * 2, 0, PI * 0.5), 'head', L.hair, [0, 1.756, -0.008], [-0.42, 0, 0], [0.78, 1.04, 1.0]]);
+    else parts.push([cap(), 'head', L.hair, [0, 1.766, -0.012], [-0.42, 0, 0], [0.82, 1.08, 1.04]]);
     if (L.style === 'long') { parts.push([C(0.085, 0.14, 16), 'head', L.hair, [0, 1.64, -0.065], null, [1.25, 1, 0.62]]); parts.push([S(0.07, 12, 10), 'chest', L.hair, [0, 1.52, -0.1], null, [1.4, 1, 0.6]]); }
     if (L.style === 'ponytail') { parts.push([C(0.035, 0.2, 10), 'head', L.hair, [0, 1.66, -0.15], [0.35, 0, 0]]); parts.push([S(0.04, 10, 8), 'head', L.hair, [0, 1.78, -0.12]]); }
     if (L.style === 'braid') for (let i = 0; i < 5; i++) parts.push([S(0.035 - i * 0.003, 10, 8), 'chest', L.hair, [0, 1.7 - i * 0.065, -0.13 - i * 0.012]]);
@@ -497,6 +503,8 @@ export class Humanoid {
     for (const c of [L.boot, L.belt, '#3a2a1c', '#a88a3c', sole]) catOf[c] = 'leather'; catOf[EYE_COL] = 'eye';
     const mats = { cloth: texturedMat('cloth'), skin: texturedMat('skin'), hair: texturedMat('hair'), leather: texturedMat('leather'), eye: new THREE.MeshPhysicalMaterial({ vertexColors: true, map: eyeTexture(L.eyeColor || EYE_COLORS[Math.floor(hash01(L.skin + L.hair + (L.shirt || '')) * EYE_COLORS.length)]), roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }),
       face: addRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, map: faceTexture(L, F, E), bumpMap: poreTex(), bumpScale: 0.35, roughness: 0.55, sheen: 0.3, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffb69a), specularIntensity: 0.55 }), true) };
+    // the head sits a little lower on the neck (shorter, more natural neck)
+    for (const pt of parts) if (pt[1] === 'head') pt[3] = [pt[3][0], pt[3][1] - HEAD_DROP, pt[3][2]];
     const { mesh, bones, mat } = buildSkinned(BONES, parts, { mats, cat: (c) => catOf[c] || 'cloth' });
     this.mesh = mesh; this.b = bones; this.mats = mat;
     this.obj = new THREE.Group(); this.obj.add(mesh);
