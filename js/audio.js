@@ -445,6 +445,7 @@ export class AudioEngine {
       case 'chop': this.tone(t, 'triangle', 210, 95, 0.16, 0.55, o); this.noise(t, 0.12, 'bandpass', 1300, 0.5, o, 1.5); this.noise(t + 0.05, 0.5, 'highpass', 3000, 0.12, o, 0.5); break;
       case 'dunk': this.noise(t, 0.5, 'bandpass', 900, 0.5, o, 0.8, 300); for (let i = 0; i < 5; i++) this.tone(t + 0.15 + i * 0.09, 'sine', 300 + Math.random() * 300, 700, 0.06, 0.15, o); break;
       case 'gasp': this.noise(t, 0.35, 'bandpass', 1400, 0.3, o, 1.2, 700); break;
+      case 'ping': this.tone(t, 'sine', 1480, 1420, 0.5, 0.18, o); this.tone(t + 0.18, 'sine', 1480, 1420, 0.6, 0.07, o); o.connect(this.verbIn); break;
       case 'armor': this.tone(t, 'square', 420, 300, 0.08, 0.15, o); this.noise(t, 0.08, 'bandpass', 2500, 0.3, o, 2); break;
       case 'climb': this.noise(t, 0.12, 'bandpass', 900, 0.15, o, 1.2); break;
       case 'ignite': this.noise(t, 0.6, 'bandpass', 600, 0.3, o, 0.8, 2000); break;

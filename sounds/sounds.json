@@ -1,6 +1,6 @@
 {
   "_help": "Map a sound name to a file (or list). Entries can be \"file.mp3\" or { file, start, dur, split, maxDur, gain, rate }. Listed sounds replace the built-in ones. See README.md.",
-  "_credits": "Real recordings from BigSoundBank (bigsoundbank.com), CC0 public domain. scream_1, fight_1-4, hit_1-4, chase_1 and mutts_1 recorded by the game's author.",
+  "_credits": "Real recordings from BigSoundBank (bigsoundbank.com), CC0 public domain. scream_1, fight_1-4, hit_1-4, chase_1, mutts_1, feast_1 and alone_1 recorded by the game's author.",
   "caw": {
     "file": "src_crows.mp3",
     "gain": 0.9
@@ -29,10 +29,8 @@
     "gain": 0.7
   },
   "bell": {
-    "file": "src_bell.mp3",
-    "start": 0,
-    "dur": 5,
-    "gain": 1
+    "file": "feast_1.m4a",
+    "gain": 1.0
   },
   "ignite": {
     "file": "src_fire.mp3",
@@ -138,5 +136,9 @@
   "mutt_approach": {
     "file": "mutts_1.m4a",
     "gain": 1.0
+  },
+  "alone": {
+    "file": "alone_1.m4a",
+    "gain": 0.8
   }
 }

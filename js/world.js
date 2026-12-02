@@ -238,14 +238,19 @@ export class World {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, bumpMap: bumpTex, bumpScale: 3.5 });
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = U.time; sh.uniforms.uZone = U.zone; sh.uniforms.uDetail = { value: this.detailTex };
-      sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz;');
-      sh.fragmentShader = 'uniform float uTime;\nuniform float uZone;\nuniform sampler2D uDetail;\nvarying vec3 vWP;\n' + sh.fragmentShader
+      sh.vertexShader = 'varying vec3 vWP;\nvarying vec3 vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = 'uniform float uTime;\nuniform float uZone;\nuniform sampler2D uDetail;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + sh.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
           float dt1 = texture2D(uDetail, vWP.xz * 0.11).r, dt2 = texture2D(uDetail, vWP.xz * 0.013).g;
           diffuseColor.rgb *= 0.78 + 0.32 * dt1 + 0.18 * (dt2 - 0.5);
           float g1 = texture2D(uDetail, vWP.xz * 0.55).r, g2 = texture2D(uDetail, vWP.xz * 1.9 + 0.37).r;
           diffuseColor.rgb *= (0.9 + 0.2 * g1) * (0.9 + 0.18 * g2);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.05, 0.85), smoothstep(0.55, 0.8, texture2D(uDetail, vWP.xz * 0.035).g) * 0.5);
+          // rock strata on cliffs and steep slopes
+          float slope = 1.0 - clamp(vWN.y, 0.0, 1.0);
+          float strata = texture2D(uDetail, vec2(vWP.x * 0.04 + vWP.z * 0.03, vWP.y * 0.35)).r * 0.6 + texture2D(uDetail, vWP.xz * 0.3 + vWP.y * 0.2).g * 0.4;
+          vec3 rockCol = mix(vec3(0.33, 0.31, 0.29), vec3(0.55, 0.53, 0.49), strata) * (0.8 + 0.3 * sin(vWP.y * 2.6 + strata * 5.0) * 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, smoothstep(0.22, 0.42, slope));
           float burnt = smoothstep(uZone, uZone + 6.0, length(vWP.xz));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.045, 0.04) * (0.7 + dt1 * 0.6), burnt * 0.95);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -471,8 +476,9 @@ export class World {
     }
     this.treeCount = pines.length + oaks.length + birches.length;
     const R = [180, 260, 340][this.q];
-    const bark = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-    const leaf = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), { wind: 0.022, collapse: true });
+    const BT = natureTex('bark'), LT = natureTex('leaf');
+    const bark = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: BT, bumpMap: BT, bumpScale: 4 }));
+    const leaf = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, map: LT, bumpMap: LT, bumpScale: 3 }), { wind: 0.022, collapse: true });
     const g = treeGeos(this.n3, false), lo = treeGeos(this.n3, true);
     const lodR = [60, 95, 130][this.q];
     const add = (k, mat, list) => this.streams.push(new Stream(this.scene, g[k], mat, list, R, { shadow: this.q > 0, lodGeo: lo[k], lodR }));
@@ -512,9 +518,10 @@ export class World {
       else if (logs.length < 160 && fd > 0.3) { const s = 0.8 + r() * 0.5; logs.push({ x, y: h + 0.25 * s, z, s, ry: r() * 6.3, tz: Math.PI / 2, c: [1, 1, 1] }); }
     }
     const g = propGeos(this.n3);
-    const rockMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), { burn: '0.06,0.055,0.05' });
+    const RT = natureTex('rock');
+    const rockMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, map: RT, bumpMap: RT, bumpScale: 5 }), { burn: '0.06,0.055,0.05' });
     const bushMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), { wind: 0.04, collapse: true });
-    const plainMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+    const plainMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, map: natureTex('bark'), bumpMap: natureTex('bark'), bumpScale: 2 }));
     const Rs = [100, 140, 180][this.q];
     this.streams.push(new Stream(this.scene, g.rock, rockMat, rocks, [220, 300, 340][this.q]));
     this.streams.push(new Stream(this.scene, g.fern, bushMat, ferns, Rs * 0.8, { shadow: false }));
@@ -918,4 +925,36 @@ function goldTextures() {
   col.putImageData(ci, 0, 0); ro.putImageData(ri, 0, 0);
   const t = (c, srgbSpace) => { const x = new THREE.CanvasTexture(c); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(5, 8); x.anisotropy = 8; x.colorSpace = srgbSpace ? THREE.SRGBColorSpace : THREE.NoColorSpace; return x; };
   return { bump: t(cb, false), color: t(cc, true), rough: t(cr, false) };
+}
+
+// High-detail grayscale surface textures for nature (multiplied with vertex colours and used as bump maps)
+const NTEX = {};
+function natureTex(kind) {
+  if (NTEX[kind]) return NTEX[kind];
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), r = rng(kind.length * 977);
+  if (kind === 'bark') {
+    x.fillStyle = '#b4b4b4'; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < 70; i++) { // deep vertical furrows that wander
+      let px = r() * S; x.strokeStyle = `rgba(30,30,30,${0.4 + r() * 0.4})`; x.lineWidth = 2 + r() * 6; x.beginPath(); x.moveTo(px, -10);
+      for (let y = 0; y <= S + 20; y += 24) { px += (r() - 0.5) * 14; x.lineTo(px, y); } x.stroke();
+    }
+    for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '0,0,0'},${0.05 + r() * 0.1})`; x.fillRect(r() * S, r() * S, 2 + r() * 10, 1 + r() * 3); }
+  } else if (kind === 'leaf') {
+    x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < 5200; i++) { // overlapping leaf shapes
+      const px = r() * S, py = r() * S, l = 6 + r() * 10, a = r() * 6.28, v = 70 + r() * 185;
+      x.fillStyle = `rgb(${v},${v},${v})`; x.beginPath(); x.ellipse(px, py, l, l * 0.42, a, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = `rgba(0,0,0,0.25)`; x.lineWidth = 0.7; x.beginPath(); x.moveTo(px - Math.cos(a) * l, py - Math.sin(a) * l); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+    }
+  } else { // rock: mottled grain, cracks and lichen spots
+    const img = x.createImageData(S, S);
+    for (let i = 0; i < S * S; i++) { const v = 150 + (r() - 0.5) * 60; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+    x.putImageData(img, 0, 0); x.filter = 'blur(1.2px)'; x.drawImage(c, 0, 0); x.filter = 'none';
+    for (let i = 0; i < 260; i++) { const px = r() * S, py = r() * S, rad = 10 + r() * 40, g = x.createRadialGradient(px, py, 0, px, py, rad); const v = r() < 0.5 ? '255,255,255' : '0,0,0'; g.addColorStop(0, `rgba(${v},0.18)`); g.addColorStop(1, `rgba(${v},0)`); x.fillStyle = g; x.fillRect(px - rad, py - rad, rad * 2, rad * 2); }
+    for (let i = 0; i < 30; i++) { let px = r() * S, py = r() * S; x.strokeStyle = 'rgba(20,20,20,0.7)'; x.lineWidth = 1 + r() * 2; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 8; k++) { px += (r() - 0.5) * 40; py += (r() - 0.5) * 40; x.lineTo(px, py); } x.stroke(); }
+    for (let i = 0; i < 140; i++) { x.fillStyle = `rgba(230,230,200,${0.15 + r() * 0.2})`; x.beginPath(); x.arc(r() * S, r() * S, 2 + r() * 7, 0, Math.PI * 2); x.fill(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8;
+  t.repeat.set(...({ bark: [3, 5], leaf: [3, 3], rock: [2, 2] }[kind]));
+  return (NTEX[kind] = t);
 }

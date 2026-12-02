@@ -46,6 +46,7 @@ export const ARMOR = {
 
 export function itemLabel(it) {
   if (it.k === 'r') return ARMOR[it.t].name;
+  if (it.k === 'k') return 'Tracking Kit';
   if (it.k === 'w') return WEAPONS[it.t].name + (it.t === 'tknife' ? ` ×${it.n}` : '');
   if (it.k === 'a') return `${AMMO[it.t]} ×${it.n}`;
   if (it.k === 'p') return 'Supply Pack';
@@ -235,6 +236,12 @@ export function buildItemMesh(it) {
     const m = new THREE.MeshStandardMaterial(metal ? { color: 0x8a9096, metalness: 0.8, roughness: 0.38, envMap: M.steel.envMap } : { color: 0x6b4426, roughness: 0.8 });
     if (it.t === 'helmet') { g.add(mesh(new THREE.SphereGeometry(0.14, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), m, 0, 0.0)); }
     else { const v = mesh(new THREE.CapsuleGeometry(0.17, 0.26, 6, 16), m, 0, 0.12, 0, Math.PI / 2); v.scale.set(1.2, 1, 0.45); g.add(v); }
+  } else if (it.k === 'k') {
+    g.add(mesh(new RoundedBoxGeometry(0.34, 0.12, 0.24, 3, 0.04), M.leather, 0, 0.06));
+    g.add(mesh(cyl(0.07, 0.07, 0.03, 24), M.gold, 0.05, 0.135, 0));
+    const face = mesh(cyl(0.058, 0.058, 0.032, 24), M.white, 0.05, 0.138, 0); g.add(face);
+    g.add(mesh(new THREE.ConeGeometry(0.012, 0.09, 6), M.red, 0.05, 0.158, 0, Math.PI / 2, 0, 0));
+    g.add(mesh(cyl(0.012, 0.012, 0.2, 8), M.dsteel, -0.09, 0.13, 0, 0, 0, Math.PI / 2));
   } else if (it.k === 'p') {
     g.add(mesh(new RoundedBoxGeometry(0.45, 0.5, 0.28, 3, 0.07), M.orange, 0, 0.25));
     g.add(mesh(new RoundedBoxGeometry(0.42, 0.18, 0.3, 3, 0.06), M.green, 0, 0.44));

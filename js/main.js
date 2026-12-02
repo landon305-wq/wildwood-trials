@@ -131,7 +131,7 @@ function closePanel() { $('panel').classList.add('hidden'); }
 document.querySelector('.menu-buttons').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   app.audio.init(); app.audio.play('click');
-  ({ solo: startSolo, host: hostLobby, join: joinLobby, custom: customize, settings: settingsPanel, howto: howTo })[b.dataset.act]();
+  ({ solo: startSolo, host: hostLobby, join: joinLobby, custom: customize, settings: settingsPanel, howto: howTo, train: startTraining })[b.dataset.act]();
 });
 
 const howToHtml = `<h2>How to Play</h2>
@@ -215,13 +215,29 @@ function escAttr(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', 
 
 // ---------- matches ----------
 function makeRoster(humans, seed) {
-  const r = rng(seed), roster = humans.map((h, i) => ({ id: 't' + i, name: h.name, look: h.look, owner: h.owner, bot: false }));
+  const r = rng(seed), roster = humans.map((h, i) => ({ id: 't' + i, name: h.name, look: h.look, owner: h.owner, bot: false, strength: h.strength || 1 }));
   const names = BOT_NAMES.filter(n => !humans.some(h => h.name === n)).sort(() => r() - 0.5);
-  for (let i = roster.length; i < 24; i++) roster.push({ id: 't' + i, name: names[i % names.length], look: randomLook(r), owner: 'host', bot: true });
+  for (let i = roster.length; i < 24; i++) roster.push({ id: 't' + i, name: names[i % names.length], look: randomLook(r), owner: 'host', bot: true, strength: strengthOf(3 + Math.floor(r() * 8)) });
   // shuffle plate order
   for (let i = roster.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [roster[i], roster[j]] = [roster[j], roster[i]]; }
   return roster;
 }
+// training score (1-12) sets strength: every point is worth a little damage
+function strengthOf(rating) { return 0.85 + (Math.max(1, Math.min(12, rating)) - 1) / 11 * 0.4; }
+function myStrength() { return strengthOf(app.settings.training || 5); }
+function showTrainScore() { const el = $('trainScore'); if (el) el.textContent = app.settings.training ? `score ${app.settings.training}/12` : 'not trained'; }
+showTrainScore();
+function startTraining() {
+  const seed = Math.floor(Math.random() * 1e9);
+  panel(`<h2>Training Center</h2><p class="muted">You have <b>2 minutes</b>. Grab weapons from the rack, then score points by hitting the straw dummies (the moving one is worth more, head hits more again) and by shooting the archery targets at 15, 25 and 35 m (bullseye = 50).</p><p class="muted">Your result becomes a <b>training score from 1 to 12</b>, and that score sets your <b>strength</b>: how much damage you deal in every game, from −15% at 1 to +25% at 12.</p><div class="actions"><button class="btn" id="tGo">Begin training</button></div>`);
+  $('tGo').onclick = () => startGame({ mode: 'training', seed, myId: 't0', difficulty: 'normal', roster: [{ id: 't0', name: app.settings.name, look: app.settings.look, owner: 'host', bot: false, strength: 1 }] });
+}
+app.trainingDone = (score) => {
+  const rating = Math.max(1, Math.min(12, 1 + Math.floor(score / 140)));
+  const prev = app.settings.training || 0; app.settings.training = rating; saveSettings(); showTrainScore();
+  const pct = Math.round((strengthOf(rating) - 1) * 100);
+  setTimeout(() => { app.toMenu(); panel(`<h2>Training complete</h2><div class="code">${rating}</div><p class="muted" style="text-align:center">Points: ${score}${prev ? ` · previous score ${prev}` : ''}</p><p class="muted" style="text-align:center">Strength in the arena: <b>${pct >= 0 ? '+' : ''}${pct}% damage</b></p><div class="actions"><button class="btn ghost" id="tAgain">Train again</button><button class="btn" id="tDone">Done</button></div>`); $('tAgain').onclick = startTraining; $('tDone').onclick = closePanel; }, 1500);
+};
 function startGame(opts) {
   closePanel();
   $('menu').classList.remove('show');
@@ -231,7 +247,7 @@ function startGame(opts) {
 }
 function startSolo() {
   const seed = Math.floor(Math.random() * 1e9);
-  startGame({ mode: 'solo', seed, myId: 't0', difficulty: app.settings.difficulty, roster: makeRoster([{ name: app.settings.name, look: app.settings.look, owner: 'host' }], seed).map(x => x) });
+  startGame({ mode: 'solo', seed, myId: 't0', difficulty: app.settings.difficulty, roster: makeRoster([{ name: app.settings.name, look: app.settings.look, owner: 'host', strength: myStrength() }], seed).map(x => x) });
   // ensure my id is right after shuffle
 }
 app.toMenu = () => {
@@ -249,7 +265,7 @@ async function hostLobby() {
   const net = app.net = new Net();
   let code;
   try { code = await net.host(); } catch (e) { panel(`<h2>Private Lobby</h2><p class="err">${e.message}</p>`); app.net = null; return; }
-  const players = [{ peer: 'host', name: app.settings.name, look: app.settings.look }];
+  const players = [{ peer: 'host', name: app.settings.name, look: app.settings.look, strength: myStrength() }];
   const render = () => {
     if (app.game || app.net !== net) return;
     panel(`<h2>Private Lobby</h2><p class="muted">Share this code with friends. Empty spots are filled with bots.</p>
@@ -262,7 +278,7 @@ async function hostLobby() {
     $('copyCode').onclick = () => { navigator.clipboard?.writeText(code).catch(() => { }); $('copyCode').textContent = 'Copied'; };
     $('lStart').onclick = () => {
       const seed = Math.floor(Math.random() * 1e9);
-      const roster = makeRoster(players.map(p => ({ name: p.name, look: p.look, owner: p.peer })), seed);
+      const roster = makeRoster(players.map(p => ({ name: p.name, look: p.look, owner: p.peer, strength: p.strength })), seed);
       for (const p of players) if (p.peer !== 'host') {
         const mine = roster.find(r => r.owner === p.peer && !r.bot);
         net.send(p.peer, { type: 'start', roster, seed, difficulty: app.settings.difficulty, myId: mine.id });
@@ -274,7 +290,7 @@ async function hostLobby() {
   const broadcastLobby = () => net.broadcast({ type: 'lobby', code, players: players.map(p => ({ name: p.name, host: p.peer === 'host' })) });
   net.on('hello', (m, from) => {
     if (players.length >= 24) { net.send(from, { type: 'reject', reason: 'Lobby is full.' }); return; }
-    if (!players.some(p => p.peer === from)) players.push({ peer: from, name: String(m.name || 'Tribute').slice(0, 16), look: sanitizeLook(m.look) });
+    if (!players.some(p => p.peer === from)) players.push({ peer: from, name: String(m.name || 'Tribute').slice(0, 16), look: sanitizeLook(m.look), strength: Math.max(0.85, Math.min(1.25, +m.strength || 1)) });
     broadcastLobby(); render();
   });
   net.on('_leave', (m, from) => { const i = players.findIndex(p => p.peer === from); if (i > 0) { players.splice(i, 1); broadcastLobby(); render(); } });
@@ -303,7 +319,7 @@ function joinLobby() {
     net.on('reject', (m) => { net.close(); app.net = null; panel(`<h2>Can't join</h2><p class="err">${escAttr(m.reason)}</p>`); });
     net.on('start', (m) => startGame({ mode: 'client', seed: m.seed, roster: m.roster, myId: m.myId, difficulty: m.difficulty }));
     net.on('_hostLeft', () => { if (!app.game) { app.net = null; panel(`<h2>Lobby closed</h2><p class="muted">The host closed the lobby.</p>`); } });
-    net.toHost({ type: 'hello', name: app.settings.name, look: app.settings.look });
+    net.toHost({ type: 'hello', name: app.settings.name, look: app.settings.look, strength: myStrength() });
   };
   $('jGo').onclick = go;
   $('jCode').onkeydown = (e) => { if (e.key === 'Enter') go(); };

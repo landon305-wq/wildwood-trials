@@ -170,6 +170,7 @@ export class Hud {
     if (g.zonePhases) { const N = g.nextZoneC(); if (N.r < (g.zone?.r ?? 999) - 1 || g.timeToShrink() < 999) { ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.setLineDash([4 * lw, 4 * lw]); ctx.lineWidth = 1.5 * lw; ctx.beginPath(); ctx.arc((N.x + HALF) * scale, (N.z + HALF) * scale, N.r * scale, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); } }
     for (const f of g.fires.values()) { ctx.fillStyle = '#ff9a3a'; ctx.beginPath(); ctx.arc((f.x + HALF) * scale, (f.z + HALF) * scale, 2.5 * lw, 0, Math.PI * 2); ctx.fill(); }
     if (g.fog) { ctx.fillStyle = 'rgba(120,200,60,.35)'; ctx.beginPath(); ctx.arc((g.fog.x + HALF) * scale, (g.fog.z + HALF) * scale, g.fog.r * scale, 0, Math.PI * 2); ctx.fill(); }
+    if (g.trackPing && g.time < g.trackPing.until && g.me.tracker) { const k = (g.trackPing.until - g.time) / 2.5; ctx.fillStyle = `rgba(255,80,40,${k})`; ctx.beginPath(); ctx.arc((g.trackPing.x + HALF) * scale, (g.trackPing.z + HALF) * scale, (3 + (1 - k) * 6) * lw, 0, Math.PI * 2); ctx.fill(); }
     for (const p of g.paras) { ctx.fillStyle = '#dfe5ea'; ctx.beginPath(); ctx.arc((p.x + HALF) * scale, (p.z + HALF) * scale, 3.5 * lw, 0, Math.PI * 2); ctx.fill(); }
   }
   drawBig(me) {

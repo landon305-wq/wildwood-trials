@@ -21,6 +21,9 @@ A third-person survival arena game that runs in the browser. 24 tributes (player
 - **Body armor:** leather armor, scale mail and iron helmets that show on your character and wear down as they absorb hits.
 - **Voices:** tributes grunt, cry out when hit, and scream when badly hurt. Everyone nearby can hear it, and bots come to investigate.
 - **All loot starts at the Cornucopia;** there are no supply crates in the woods. Tributes start on an arc of plates facing its mouth, and every match has a feast marked by a pillar of golden light. Food, water, medicine and ammo are picked up automatically; weapons and armor use E.
+- **Training Center:** a 2-minute session on straw dummies and archery targets; your 1–12 score sets your strength (damage) in every game.
+- **Tracking kit:** one per match inside the Cornucopia; its holder sees other tributes' footprints and gets a minimap ping on the nearest one.
+- **Victory ceremony:** the victor is crowned on a separate stage with columns, banners, a cheering crowd, spotlights and fireworks.
 - **Living world:** butterflies, fireflies, circling birds, drifting leaves, contact shadows and idle animations.
 - **Private lobbies:** host a game, share the 5-letter code, and friends join peer-to-peer (WebRTC via PeerJS). If someone disconnects, a bot takes over their tribute.
 - **Procedural soundtrack and sound effects,** synthesized live with the Web Audio API.

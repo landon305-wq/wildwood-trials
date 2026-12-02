@@ -385,6 +385,12 @@ export class Humanoid {
       T.shL[0] = -2.85 + k; T.shR[0] = -2.85 - k; T.shL[2] = 0.35; T.shR[2] = -0.35; T.elL[0] = -0.35; T.elR[0] = -0.35;
       T.spine[0] = -0.12; T.chest[0] = -0.08; T.head[0] = -0.3; hipY = 0.98;
     }
+    // landing from a jump or fall: absorb it with the knees
+    if (s.land > 0) { const k = Math.sin(s.land * PI); hipY -= 0.26 * k; T.thL[0] -= 0.7 * k; T.thR[0] -= 0.7 * k; T.knL[0] += 1.2 * k; T.knR[0] += 1.2 * k; T.spine[0] += 0.3 * k; T.shL[2] += 0.3 * k; T.shR[2] -= 0.3 * k; }
+    // bending down to pick something up
+    if (s.pick > 0 && !a) { const k = Math.sin((1 - s.pick) * PI); hipY -= 0.3 * k; T.spine[0] += 0.75 * k; T.thL[0] -= 0.8 * k; T.thR[0] -= 0.5 * k; T.knL[0] += 1.2 * k; T.knR[0] += 0.9 * k; T.shR[0] = -0.9 * k; T.elR[0] = -0.2; T.head[0] += 0.3 * k; }
+    // kneeling to drink, butcher, cook or build a fire
+    if (s.kneel && !s.swim) { hipY = 0.55; T.thL[0] = -1.45; T.knL[0] = 1.5; T.ftL[0] = 0; T.thR[0] = -0.15; T.knR[0] = 1.95; T.spine[0] = 0.45; T.head[0] = 0.4; T.shL[0] = -0.85; T.shR[0] = -0.85; T.elL[0] = -0.4; T.elR[0] = -0.4; }
     // idle life: glance around, shift weight
     const still = sp < 0.2 && !a && !s.aiming && !s.block && !s.climb && !s.perch && !s.sleep && !s.dead && !s.swim && !s.knock && !s.victory && !s.channel;
     this.idle += ((still ? 1 : 0) - this.idle) * Math.min(1, dt * 1.5);
@@ -404,8 +410,11 @@ export class Humanoid {
     if (roll >= 0 && roll < 1 && !s.dead) { const e = roll * roll * (3 - 2 * roll); b.hips.rotation.x = PI * 2 * e; b.hips.position.y = 0.55 + Math.sin(roll * PI) * 0.15; }
     if (s.dead) {
       const d = clamp((s.deadT || 0) / 0.7, 0, 1), e = d * d;
-      b.root.rotation.x = -PI / 2 * e; b.root.position.y = 0.1 * e;
-      b.shL.rotation.z = 1.2 * e; b.shR.rotation.z = -1.2 * e; b.thL.rotation.x = -0.2; b.knL.rotation.x = 0.3;
+      const dd = s.deathDir || 0; // 0: falls back, 1: falls forward onto the face, 2: crumples sideways
+      if (dd === 0) { b.root.rotation.x = -PI / 2 * e; b.root.position.y = 0.1 * e; }
+      else if (dd === 1) { b.root.rotation.x = PI / 2 * e; b.root.position.y = 0.14 * e; b.head.rotation.y = 1.0 * e; }
+      else { b.root.rotation.z = PI / 2 * e; b.root.position.y = 0.16 * e; b.thL.rotation.x = -0.9 * e; b.knL.rotation.x = 1.4 * e; }
+      b.shL.rotation.z = 1.2 * e; b.shR.rotation.z = -1.2 * e; if (dd !== 2) { b.thL.rotation.x = -0.2; b.knL.rotation.x = 0.3; }
     } else if (s.knock) {
       b.root.rotation.x += (-PI / 2 * 0.92 - b.root.rotation.x) * Math.min(1, dt * 12); b.root.rotation.z *= 0.8; b.root.position.y = 0.12;
     } else if (s.sleep && !s.perch) {

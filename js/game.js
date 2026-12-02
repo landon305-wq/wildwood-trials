@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Humanoid, Mutt, Rabbit, Bird } from './character.js';
+import { Humanoid, Mutt, Rabbit, Bird, surfaceTex } from './character.js';
 import { WEAPONS, CONSUMABLES, ARMOR, itemLabel, rollWeapon, ammoFor, rollSupply, packContents, buildWeaponMesh, buildItemMesh, buildParachute } from './weapons.js';
 import { U } from './world.js';
 import { rng, clamp, lerp, angDiff } from './noise.js';
@@ -37,6 +37,7 @@ class Tribute {
     this.screamT = 0; this.breathT = 0; this.painT = 0; this.fireId = null;
     this.charge = 0; this.queueT = 0; this.rollT = 0; this.rollDir = { x: 0, z: 1 }; this.knockT = 0; this.getUpT = 0; this.flinchT = 0; this.blockStart = 0; this.throwAimT = 0; this.cawT = 0; this.shakeAcc = 0; this.outT = 0; this.zoneSpawnT = 0; this.breath = 100; this.dive = false; this.dunkT = 0;
     let h = 0; for (const c of d.id + d.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    this.strength = d.strength || 1; this.deathDir = h % 3; this.tracker = false; this.landT = 0; this.pickT = 0; this.printAcc = 0; this.prints = [];
     const fem = (h >> 3) % 2 === 0, vr = (h % 1000) / 1000;
     this.f0 = fem ? 188 + vr * 45 : 98 + vr * 38;
     this.lastHitBy = null; this.lastHitT = -99; this.lastCause = ''; this.stepAcc = 0; this.aiming = false; this.place = 0;
@@ -59,6 +60,7 @@ export class Game {
     this.tributes = []; this.tmap = new Map(); this.items = new Map(); this.projs = []; this.mutts = new Map(); this.animals = [];
     this.paras = []; this.fog = null; this.fogSprites = []; this.itemSeq = 0; this.muttSeq = 0; this.fallenToday = []; this.lastNight = 0;
     this.fires = new Map(); this.fireSeq = 0;
+    this.training = opts.mode === 'training'; this.dummies = []; this.tg = null; this.aloneT = 40; this.pingT = 3; this.trackPing = null;
     this.camYaw = 0; this.camPitch = -0.15; this.camDist = 3.6; this.shake = 0; this.keys = {}; this.mouse = { l: false, r: false }; this.pressed = {}; this.released = {};
     this.inventoryOpen = false; this.mapOpen = false; this.chatOpen = false; this.spectating = null; this.over = false; this.netT = 0; this.evDone = {};
     this.interactPrompt = null; this.interactAction = null; this.sponsorT = 150;
@@ -73,11 +75,11 @@ export class Game {
     });
     this.camYaw = this.me.yaw;
     // wildlife (simulated locally on each machine)
-    const rr = rng(opts.seed + 7);
-    for (let i = 0; i < 36; i++) this.spawnAnimal('rabbit', rr);
-    for (let i = 0; i < 24; i++) this.spawnAnimal('deer', rr);
-    for (let i = 0; i < 14; i++) this.spawnAnimal('boar', rr);
-    if (this.isHost) this.spawnInitialLoot();
+    const rr = this.training ? () => 0.5 : rng(opts.seed + 7);
+    if (!this.training) for (let i = 0; i < 36; i++) this.spawnAnimal('rabbit', rr);
+    if (!this.training) for (let i = 0; i < 24; i++) this.spawnAnimal('deer', rr);
+    if (!this.training) for (let i = 0; i < 14; i++) this.spawnAnimal('boar', rr);
+    if (this.training) this.setupTraining(); else if (this.isHost) this.spawnInitialLoot();
     this.buildZone(opts.seed);
     this.life = new AmbientLife(this.group, this.world);
     { // pillar of golden light over the Cornucopia while the feast is on
@@ -219,7 +221,7 @@ export class Game {
     this.updateZone(dt);
     { const f = this.time - FEAST.t, on = f > -30 && f < 120; this.feastPillar.visible = on;
       if (on) this.feastPillar.material.opacity = (f < 0 ? 0.12 : 0.35) * (0.8 + 0.2 * Math.sin(U.time.value * 2)) * Math.min(1, (120 - f) / 20); }
-    if (this.isHost && this.phase === 'play') this.hostEvents(dt);
+    if (this.isHost && this.phase === 'play' && !this.training) this.hostEvents(dt);
     const pc = this.playerControl(dt);
     for (const t of this.tributes) {
       if (this.isSim(t)) {
@@ -234,6 +236,7 @@ export class Game {
     }
     if (this.isHost) this.separate();
     for (const t of this.tributes) this.animate(t, dt);
+    this.updatePrints(dt); if (this.training) this.updateTraining(dt); else this.updateAlone(dt);
     this.updateMutts(dt); this.updateAnimals(dt); this.updateProjectiles(dt); this.updateItems(dt); this.updateParas(dt); this.updateFog(dt); this.updateFires(dt);
     this.particles.update(dt);
     if (this.me.alive) this.findInteraction(); else this.interactPrompt = null;
@@ -277,6 +280,7 @@ export class Game {
     if (t.knockT > 0) { t.knockT -= dt; c = blankCtrl(); if (t.knockT <= 0) t.getUpT = 0.5; }
     else if (t.getUpT > 0) { t.getUpT -= dt; c = blankCtrl(); }
     if (t.flinchT > 0) t.flinchT -= dt;
+    if (t.landT > 0) t.landT -= dt; if (t.pickT > 0) t.pickT -= dt;
     const cd = this.phase === 'countdown';
     // --- climbing ---
     if (t.climb) {
@@ -345,6 +349,7 @@ export class Game {
     if (!t.swim) {
       if (t.pos.y <= gy || (t.grounded && t.vel.y <= 0 && t.pos.y - gy < 0.35)) {
         if (!t.grounded && t.vel.y < -13) this.fallDamage(t, -t.vel.y);
+        if (!t.grounded && t.vel.y < -6.5) t.landT = 0.35;
         t.pos.y = gy; t.vel.y = 0; t.grounded = true;
       } else if (t.pos.y > gy + 0.35) t.grounded = false;
     }
@@ -398,7 +403,7 @@ export class Game {
     if (v > 16 && Math.random() < 0.5 + (v - 16) * 0.15) { t.inj.leg = true; this.audio.play('break', t.pos); if (t === this.me) this.hud.announce('', 'You broke your leg. Use a splint (Q).', 3); }
   }
   survival(t, dt) {
-    if (this.phase === 'countdown') return;
+    if (this.phase === 'countdown' || this.training) return;
     const run = t.sprint ? 1.6 : 1, I = t.inj, night = this.world.dayFactor < 0.3;
     t.hunger = Math.max(0, t.hunger - dt * 0.15 * run * (t.sleeping ? 0.5 : 1));
     t.thirst = Math.max(0, t.thirst - dt * 0.22 * run * (this.world.dayFactor > 0.5 ? 1.1 : 0.8) * (t.sleeping ? 0.5 : 1));
@@ -585,6 +590,7 @@ export class Game {
     for (const o of this.tributes) if (o !== t && o.alive) consider(o, 0.35);
     for (const m of this.mutts.values()) if (m.alive && m.kind !== 'wisp') consider(m, m.kind === 'herder' ? 0.75 : 0.55);
     for (const a of this.animals) if (a.alive) consider(a, a.kind === 'rabbit' ? 0.3 : 0.6);
+    for (const dm of this.dummies) consider(dm, 0.4);
     cands.sort((a, b) => a.dist - b.dist);
     const n = anim === 'heavy' || anim === 'heavySide' || (wide && Math.random() < 0.35) ? 2 : 1;
     for (const h of cands.slice(0, n)) {
@@ -595,6 +601,7 @@ export class Game {
       if (h.o.yaw !== undefined && !h.o.isMutt) { const ofx = Math.sin(h.o.yaw), ofz = Math.cos(h.o.yaw); if (ofx * h.dx + ofz * h.dz > 0.4) amt *= 1.35; }
       if (h.o.sleeping) amt *= 1.5;
       if (h.o.knockT > 0) amt *= 1.3;
+      amt *= t.strength || 1;
       if (t.swim) amt *= 0.85; if (h.o.dunkT > 0) amt *= 1.25;
       const power = !!(t.action && t.action.power); if (power) amt *= 1.6;
       if (anim === 'overhead') amt *= 1.12; else if (WIDE_ANIMS.has(anim)) amt *= 0.92;
@@ -617,7 +624,7 @@ export class Game {
     const recover = thrownWeapon ? { k: 'w', t: wt, n: 1 } : kind === 'arrow' ? { k: 'a', t: 'arrow', n: 1 } : kind === 'tknife' ? { k: 'w', t: 'tknife', n: 1 } : null;
     const p = {
       owner: t.id, kind, pos: start, vel: dir.multiplyScalar(speed), sim: true,
-      dmg: (thrownWeapon ? w.throwDmg : w.dmg) * (0.4 + 0.6 * power) * (t.inj.arm ? 0.85 : 1), bleed: w.bleed || 0, blunt: w.blunt || 0, poison: w.poison || 0,
+      dmg: (thrownWeapon ? w.throwDmg : w.dmg) * (0.4 + 0.6 * power) * (t.inj.arm ? 0.85 : 1) * (t.strength || 1), bleed: w.bleed || 0, blunt: w.blunt || 0, poison: w.poison || 0,
       cause: w.name, recover,
     };
     this.addProjectile(p);
@@ -636,6 +643,7 @@ export class Game {
       const p = this.projs[i];
       if (p.stuck) { p.life -= dt; if (p.life <= 0) { this.group.remove(p.mesh); this.projs.splice(i, 1); } continue; }
       prev.copy(p.pos); p.vel.y -= 9.8 * dt; p.pos.addScaledVector(p.vel, dt); p.life -= dt;
+      if (this.tg && p.sim && !p.wet) { const th = this.targetHit(p, prev); if (th) { this.projs.splice(i, 1); continue; } }
       const hit = this.segHitEntity(prev, p.pos, p.owner);
       if (hit) {
         if (p.sim) {
@@ -689,11 +697,13 @@ export class Game {
     for (const t of this.tributes) if (t.alive && t.id !== ownerId) check(t, 0.38, 0, t.crouch || t.perched ? 1.3 : t.sleeping && !t.climb ? 0.5 : 1.85);
     for (const m of this.mutts.values()) if (m.alive && m.kind !== 'wisp') { if (m.kind === 'bird') check(m, 0.55, -0.45, 0.45); else check(m, m.kind === 'herder' ? 0.75 : 0.55, 0.2, m.kind === 'herder' ? 1.7 : 1.3); }
     for (const r of this.animals) if (r.alive) check(r, r.kind === 'rabbit' ? 0.3 : 0.6, 0, r.kind === 'rabbit' ? 0.4 : r.kind === 'deer' ? 1.6 : 1.0);
+    for (const dm of this.dummies) check(dm, 0.38, 0.5, 1.95);
     return best;
   }
 
   // ---------------- damage routing ----------------
   dealDamage(o, d, attacker) {
+    if (o.isDummy) { this.dummyHit(o, d, attacker); return; }
     const mine = attacker === this.me;
     if (o.isAnimal) {
       o.hp -= d.amt; o.model.flash = 1; this.particles.blood(tmpV.copy(o.pos).setY(o.pos.y + 0.4), 5);
@@ -787,6 +797,7 @@ export class Game {
     for (const [k, v] of Object.entries(t.inv.c)) for (let i = 0; i < Math.min(v, 4); i++) loot.push({ k: 'c', t: k, n: 1 });
     if (t.inv.canteen >= 0) loot.push({ k: 'c', t: 'canteen', n: 1 });
     if (t.loaded) loot.push({ k: 'a', t: 'arrow', n: 1 });
+    if (t.tracker) { loot.push({ k: 'k', t: 'tracker', n: 1 }); t.tracker = false; }
     for (const s of ['body', 'head']) if (t.armor[s]) loot.push({ k: 'r', t: t.armor[s].t, n: 1, dur: t.armor[s].dur });
     const drops = loot.map((it, i) => { const a = i * 2.4; return { it, p: [t.pos.x + Math.cos(a) * 0.9, t.pos.z + Math.sin(a) * 0.9] }; });
     if (this.isHost) { this.spawnItems(drops); this.onDeath(t.id, killerId, cause); }
@@ -851,31 +862,214 @@ export class Game {
     }
     crown.traverse(o => { if (o.isMesh) o.castShadow = true; });
     w.model.b.head.add(crown);
+    this.buildStage();
     w.sleeping = false; w.climb = null; w.knockT = 0; w.action = null; w.block = false; w.draw = 0;
-    if (w.swim) w.pos.y = -1.25; else w.pos.y = this.world.heightAt(w.pos.x, w.pos.z);
+    w.swim = false; w.pos.copy(this.stage.podium); w.yaw = Math.PI; w.inv.w = [{ t: 'fists', n: 1 }]; w.inv.sel = 0; w.model.setWeapon('fists');
+    this.world.grass.visible = false; this.zoneWall.visible = false; this.feastPillar.visible = false;
     this.cutscene = { t: 0, w, crown, done: false };
     setTimeout(() => this.audio.victory(), 900);
   }
   updateCutscene(dt) {
-    const C = this.cutscene, w = C.w, m = w.model, cam = this.camera;
+    const C = this.cutscene, w = C.w, m = w.model, cam = this.camera, P = this.stage.podium;
     C.t += dt;
-    // crown floats down from above and settles on the victor's head
-    const k = Math.min(1, Math.max(0, (C.t - 1.5) / 3.5)), e = 1 - Math.pow(1 - k, 3);
-    C.crown.position.set(0, 0.17 + (1 - e) * 2.2, 0); C.crown.rotation.y = (1 - e) * 6;
-    m.obj.position.copy(w.pos); m.obj.rotation.y = w.yaw;
-    m.update(dt, { speed: 0, grounded: true, swim: w.swim, pitch: 0, victory: C.t > 0.6 });
-    // sparkles
-    if (C.t > 4.5 && Math.random() < dt * 12) this.particles.emit(new THREE.Vector3(w.pos.x + (Math.random() - 0.5) * 1.5, w.pos.y + 2.4, w.pos.z + (Math.random() - 0.5) * 1.5), 3, 0xffd45a, 2, 0.03, 1.4, -0.6);
+    const k = Math.min(1, Math.max(0, (C.t - 2) / 3.5)), e = 1 - Math.pow(1 - k, 3);
+    C.crown.position.set(0, 0.17 + (1 - e) * 2.4, 0); C.crown.rotation.y = (1 - e) * 6;
+    m.obj.position.copy(P); m.obj.rotation.y = w.yaw; m.blob.position.y = 0.03;
+    m.update(dt, { speed: 0, grounded: true, pitch: 0, victory: C.t > 0.8 });
+    this.updateStage(dt, C.t);
     this.particles.update(dt);
-    // slow orbit that starts wide and closes in on the crowned victor
-    const ang = w.yaw - 0.7 + C.t * 0.12, rad = 6.5 - Math.min(1, C.t / 6) * 3, hgt = w.pos.y + 1.4 + (1 - Math.min(1, C.t / 6)) * 1.5;
-    cam.position.set(w.pos.x + Math.sin(ang) * rad, hgt, w.pos.z + Math.cos(ang) * rad);
-    cam.lookAt(w.pos.x, w.pos.y + 1.65, w.pos.z);
+    // the camera sweeps in over the cheering crowd, then circles the crowned victor
+    const ang = Math.PI + 0.6 + C.t * 0.1, rad = 16 - Math.min(1, C.t / 7) * 10, hgt = P.y + 1.6 + (1 - Math.min(1, C.t / 7)) * 6;
+    cam.position.set(P.x + Math.sin(ang) * rad, hgt, P.z + Math.cos(ang) * rad);
+    cam.lookAt(P.x, P.y + 1.55, P.z);
     if (Math.abs(cam.fov - 50) > 0.1) { cam.fov += (50 - cam.fov) * Math.min(1, dt * 2); cam.updateProjectionMatrix(); }
-    this.world.setTime(this.tod() % 1, w.pos);
-    this.world.update(dt, cam.position);
+    this.world.setTime(0.745, P);
     U.time.value += dt;
-    if (C.t > 11 && !C.done) { C.done = true; this.showResults(w); }
+    if (C.t > 12 && !C.done) { C.done = true; this.showResults(w); }
+  }
+  // A ceremony stage far from the arena: marble stage, golden podium, columns with banners, a cheering crowd,
+  // spotlights, fireworks and confetti.
+  buildStage() {
+    if (this.stage) return;
+    const SX = 1600, SZ = 0, g = new THREE.Group(); g.position.set(SX, 0, SZ);
+    const marble = new THREE.MeshStandardMaterial({ color: 0xe9e3d6, roughness: 0.35, map: marbleTex(), envMap: this.world.envTex, envMapIntensity: 0.4 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd8b04a, metalness: 1, roughness: 0.28, envMap: this.world.envTex });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x23222a, roughness: 0.9 });
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(220, 64), dark); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; g.add(ground);
+    const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+    add(new THREE.CylinderGeometry(9.5, 10, 0.6, 64), marble, 0, 0.3, 0);
+    add(new THREE.CylinderGeometry(7.8, 8.2, 0.6, 64), marble, 0, 0.9, 0);
+    const rim = add(new THREE.TorusGeometry(7.85, 0.09, 8, 96), gold, 0, 1.2, 0); rim.rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(1.4, 1.6, 0.9, 40), gold, 0, 1.65, 0);
+    // columns and banners
+    const bannerMats = [0x8a1b24, 0x1f3f7a, 0x8a6a1b].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, side: THREE.DoubleSide }));
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * Math.PI * 2, x = Math.cos(a) * 13, z = Math.sin(a) * 13;
+      add(new THREE.CylinderGeometry(0.45, 0.5, 10, 20), marble, x, 5, z);
+      add(new THREE.CylinderGeometry(0.75, 0.6, 0.5, 20), gold, x, 10.2, z);
+      add(new THREE.CylinderGeometry(0.7, 0.75, 0.4, 20), marble, x, 0.2, z);
+      const ban = add(new THREE.PlaneGeometry(1.6, 5.5, 1, 6), bannerMats[i % 3], x * 0.94, 7, z * 0.94); ban.lookAt(0, 7, 0);
+    }
+    const ring = add(new THREE.TorusGeometry(13, 0.25, 8, 120), gold, 0, 10.5, 0); ring.rotation.x = Math.PI / 2;
+    // stepped stands with a crowd
+    const crowdGeo = new THREE.CapsuleGeometry(0.24, 0.55, 4, 8);
+    const crowd = new THREE.InstancedMesh(crowdGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), 420);
+    const seats = [], cm = new THREE.Matrix4(), col = new THREE.Color();
+    for (let row = 0; row < 5; row++) {
+      const R = 20 + row * 2.6, y = 0.6 + row * 1.1;
+      add(new THREE.CylinderGeometry(R + 1.3, R + 1.3, y * 2, 80, 1, true), dark, 0, y - 0.6, 0).material.side = THREE.DoubleSide;
+      const ringTop = add(new THREE.RingGeometry(R - 1.3, R + 1.3, 80), dark, 0, y + 0.4, 0); ringTop.rotation.x = -Math.PI / 2;
+      for (let k2 = 0; k2 < 84; k2++) { const a = (k2 + row * 0.5) / 84 * Math.PI * 2; seats.push({ x: Math.cos(a) * R, z: Math.sin(a) * R, y: y + 0.85, ph: Math.random() * 6 }); }
+    }
+    seats.forEach((st, i) => { crowd.setColorAt(i, col.setHSL(Math.random(), 0.5, 0.35 + Math.random() * 0.25)); });
+    g.add(crowd);
+    // spotlights on the podium
+    const lights = [];
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2, sp = new THREE.SpotLight(0xfff1d0, 900, 70, 0.32, 0.6, 1.4);
+      sp.position.set(Math.cos(a) * 14, 22, Math.sin(a) * 14); sp.target.position.set(0, 2, 0); g.add(sp); g.add(sp.target); lights.push(sp);
+    }
+    this.scene.add(g);
+    this.stage = { g, crowd, seats, podium: new THREE.Vector3(SX, 2.1, SZ), center: new THREE.Vector3(SX, 0, SZ), fwT: 0, m: cm };
+  }
+  updateStage(dt, t) {
+    const S = this.stage, m = S.m, q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+    S.seats.forEach((st, i) => {
+      const jump = Math.max(0, Math.sin(t * 7 + st.ph)) * 0.35;
+      p.set(st.x, st.y + jump, st.z); m.compose(p, q, sc); S.crowd.setMatrixAt(i, m);
+    });
+    S.crowd.instanceMatrix.needsUpdate = true;
+    // fireworks bursts and drifting confetti
+    S.fwT -= dt;
+    if (S.fwT <= 0 && t > 3) {
+      S.fwT = 0.45 + Math.random() * 0.6;
+      const c = [0xff4040, 0x40c0ff, 0xffd040, 0x80ff60, 0xff60e0][Math.floor(Math.random() * 5)];
+      const a = Math.random() * 6.28, r = 8 + Math.random() * 14;
+      this.particles.emit(new THREE.Vector3(S.center.x + Math.cos(a) * r, 26 + Math.random() * 10, S.center.z + Math.sin(a) * r), 40, c, 14, 0.09, 1.7, 4);
+      this.audio.play('thunk', null, 0.5);
+    }
+    if (t > 4.5 && Math.random() < dt * 25) this.particles.emit(new THREE.Vector3(S.center.x + (Math.random() - 0.5) * 12, 14, S.center.z + (Math.random() - 0.5) * 12), 4, [0xffd040, 0xffffff, 0xff4060, 0x40a0ff][Math.floor(Math.random() * 4)], 1.5, 0.05, 4, 1.2);
+  }
+
+  // ---------------- tracking kit ----------------
+  updatePrints(dt) {
+    // every tribute leaves footprints; only the holder of the tracking kit can see them
+    for (const t of this.tributes) {
+      if (!t.alive || t.swim || t.climb || !t.grounded) continue;
+      const v = Math.hypot(t.vel.x, t.vel.z); t.printAcc += v * dt;
+      if (t.printAcc > 1.2) { t.printAcc = 0; t.prints.push({ x: t.pos.x, z: t.pos.z, y: t.pos.y, yaw: Math.atan2(t.vel.x, t.vel.z), time: this.time, side: (t.prints.length % 2) ? 1 : -1 }); if (t.prints.length > 70) t.prints.shift(); }
+    }
+    const me = this.me, show = me.alive && me.tracker;
+    if (!this.printMesh) {
+      const g = new THREE.CircleGeometry(1, 12); g.scale(0.09, 0.17, 1); g.rotateX(-Math.PI / 2);
+      this.printMesh = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), 600);
+      this.printMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(600 * 3), 3); this.printMesh.count = 0; this.printMesh.frustumCulled = false; this.group.add(this.printMesh);
+      this.printT = 0;
+    }
+    this.printMesh.visible = show;
+    if (show) {
+      this.printT -= dt;
+      if (this.printT <= 0) {
+        this.printT = 0.25; let k = 0; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
+        for (const o of this.tributes) {
+          if (o === me || !o.alive || o.pos.distanceTo(me.pos) > 110) continue;
+          for (const pr of o.prints) {
+            const age = this.time - pr.time; if (age > 80 || k >= 600) continue;
+            const ox = Math.cos(pr.yaw) * 0.13 * pr.side, oz = -Math.sin(pr.yaw) * 0.13 * pr.side;
+            e.set(0, pr.yaw, 0); q.setFromEuler(e); m.compose(new THREE.Vector3(pr.x + ox, this.world.heightAt(pr.x + ox, pr.z + oz) + 0.04, pr.z + oz), q, new THREE.Vector3(1, 1, 1));
+            this.printMesh.setMatrixAt(k, m); this.printMesh.setColorAt(k, c.setRGB(1, 0.55, 0.12).multiplyScalar(Math.max(0.08, 1 - age / 80))); k++;
+          }
+        }
+        this.printMesh.count = k; this.printMesh.instanceMatrix.needsUpdate = true; this.printMesh.instanceColor.needsUpdate = true;
+      }
+      // sonar ping: the nearest tribute flashes on the minimap
+      this.pingT -= dt;
+      if (this.pingT <= 0) { this.pingT = 6; const n = this.nearestTribute(me).o; if (n) { this.trackPing = { x: n.pos.x, z: n.pos.z, until: this.time + 2.5 }; this.audio.play('ping'); } }
+    }
+  }
+  // the lonely forest: an occasional sound when nobody is near
+  updateAlone(dt) {
+    if (!this.me.alive || this.phase !== 'play') return;
+    this.aloneT -= dt;
+    if (this.aloneT <= 0) { this.aloneT = 45 + Math.random() * 45; if (this.nearestTribute(this.me).d > 80) this.audio.play('alone'); }
+  }
+
+  // ---------------- training center ----------------
+  setupTraining() {
+    const TX = 30, TZ = -40, W = this.world, me = this.me;
+    this.phase = 'play'; this.time = 0;
+    for (const t of this.tributes) if (t !== me) { t.alive = false; t.model.obj.visible = false; }
+    me.pos.set(TX, W.heightAt(TX, TZ), TZ); me.yaw = 0; this.camYaw = 0;
+    this.tg = { score: 0, time: 120, done: false, targets: [], refillT: 15 };
+    // weapon rack
+    const rack = ['sword', 'spear', 'hatchet', 'knife', 'mace', 'bow', 'tknife', 'baxe', 'trident'];
+    const list = rack.map((t, i) => ({ it: { k: 'w', t, n: t === 'tknife' ? 8 : 1 }, p: [TX - 6 + i * 1.5, TZ - 3] }));
+    list.push({ it: { k: 'a', t: 'arrow', n: 30 }, p: [TX + 1.5, TZ - 1.8] });
+    this.spawnItems(list);
+    // straw dummies (one moves on a rail)
+    const straw = new THREE.MeshStandardMaterial({ color: 0xc9a75a, roughness: 0.95, map: surfaceTex('fur'), bumpMap: surfaceTex('fur'), bumpScale: 2 });
+    const wood = new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 0.9 }), rope = new THREE.MeshStandardMaterial({ color: 0x3a2a18, roughness: 1 });
+    const mkDummy = (x, z, move) => {
+      const g = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.0, 10), wood); post.position.y = 0.5; g.add(post);
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.5, 6, 14), straw); body.position.y = 1.3; g.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), straw); head.position.y = 1.85; g.add(head);
+      const arms = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.9, 4, 10), straw); arms.rotation.z = Math.PI / 2; arms.position.y = 1.5; g.add(arms);
+      for (const y of [1.05, 1.3, 1.55]) { const b = new THREE.Mesh(new THREE.TorusGeometry(0.265, 0.015, 6, 20), rope); b.rotation.x = Math.PI / 2; b.position.y = y; g.add(b); }
+      g.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+      const y = W.heightAt(x, z); g.position.set(x, y, z); this.group.add(g);
+      const d = { isDummy: true, alive: true, pos: g.position, yaw: Math.PI, obj: g, wob: 0, move, x0: x, ph: Math.random() * 6 };
+      this.dummies.push(d);
+    };
+    for (let i = 0; i < 5; i++) mkDummy(TX - 6 + i * 3, TZ + 8 + (i % 2) * 2.5);
+    mkDummy(TX, TZ + 15, true);
+    // archery targets at 15, 25 and 35 m
+    const ringCols = [0xf2efe6, 0x1d1d1d, 0x2f6fd0, 0xd0342c, 0xf0c030];
+    for (const [dx, dist] of [[-8, 15], [2, 25], [11, 35]]) {
+      const x = TX + dx, z = TZ + dist, y = W.heightAt(x, z), g = new THREE.Group();
+      for (const s of [-0.55, 0.55]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8), wood); leg.position.set(s, 1.0, -0.15); leg.rotation.x = -0.15; g.add(leg); }
+      ringCols.forEach((c, i) => { const r = 0.8 * (1 - i * 0.2); const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.08 + i * 0.01, 32), new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 })); disc.rotation.x = Math.PI / 2; disc.position.set(0, 1.5, 0.0 - i * 0.006); g.add(disc); });
+      g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      g.position.set(x, y, z); g.lookAt(TX, y, TZ); this.group.add(g);
+      const n = new THREE.Vector3(TX - x, 0, TZ - z).normalize();
+      this.tg.targets.push({ c: new THREE.Vector3(x, y + 1.5, z), n, r: 0.8 });
+    }
+  }
+  dummyHit(o, d, attacker) {
+    o.wob = 1; this.audio.play('hit', o.pos, 0.8);
+    this.particles.emit(tmpV.copy(o.pos).setY(o.pos.y + 1.4), 8, 0xd8c070, 2.5, 0.03, 0.8, 8);
+    if (attacker === this.me && this.tg && !this.tg.done) { const pts = Math.round(d.amt * (d.loc === 'head' ? 1.5 : 1) * (o.move ? 1.5 : 1)); this.tg.score += pts; this.hud.hitmark(false); }
+  }
+  targetHit(p, prev) {
+    for (const T of this.tg.targets) {
+      const a0 = tmpV.subVectors(prev, T.c).dot(T.n), a1 = tmpV2.subVectors(p.pos, T.c).dot(T.n);
+      if (a0 > 0 && a1 <= 0) {
+        const hp = prev.clone().lerp(p.pos, a0 / (a0 - a1)), r = hp.distanceTo(T.c);
+        if (r < T.r) {
+          const pts = r < 0.12 ? 50 : r < 0.28 ? 35 : r < 0.45 ? 25 : r < 0.62 ? 15 : 8;
+          if (p.owner === this.me.id && !this.tg.done) { this.tg.score += pts; this.hud.hitmark(pts >= 35); }
+          this.audio.play('thunk', hp); p.pos.copy(hp); p.mesh.position.copy(hp); p.stuck = true; p.life = 30;
+          this.projs.push(p); // keep it stuck in the target
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  updateTraining(dt) {
+    const T = this.tg; if (!T) return;
+    for (const d of this.dummies) {
+      if (d.move) d.pos.x = d.x0 + Math.sin(this.time * 0.8 + d.ph) * 6, d.pos.y = this.world.heightAt(d.pos.x, d.pos.z);
+      d.wob = Math.max(0, d.wob - dt * 1.8); d.obj.rotation.x = Math.sin(this.time * 18) * 0.25 * d.wob;
+    }
+    this.me.hunger = this.me.thirst = this.me.energy = 100; this.me.hp = 100; this.me.inj.bleed = 0;
+    T.refillT -= dt; if (T.refillT <= 0) { T.refillT = 15; if (this.me.inv.ammo.arrow < 10) this.me.inv.ammo.arrow += 10; }
+    if (!T.done) {
+      T.time -= dt;
+      const el = document.getElementById('trainHud');
+      if (el) { el.classList.remove('hidden'); const s = Math.max(0, Math.ceil(T.time)); el.innerHTML = `<b>TRAINING</b><span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</span><span>Score <b>${T.score}</b></span>`; }
+      if (T.time <= 0) { T.done = true; this.audio.play('bell'); document.exitPointerLock(); this.app.trainingDone(T.score); }
+    }
   }
   showResults(w) {
     const el = (id) => document.getElementById(id);
@@ -900,6 +1094,7 @@ export class Game {
     // Everything starts at the Cornucopia — there are no supply crates in the woods.
     const r = this.rand, out = [];
     const near = (rad0, rad1) => { const a = r() * Math.PI * 2, d = rad0 + r() * (rad1 - rad0); return [Math.cos(a) * d, Math.sin(a) * d]; };
+    out.push({ it: { k: 'k', t: 'tracker', n: 1 }, p: [-2.2, 0.2] }); // one tracking kit, deep in the mouth of the horn
     for (let i = 0; i < 3; i++) { const w = rollWeapon(r, 'high'); const p = [-7 + r() * 5, (r() - 0.5) * 5]; out.push({ it: w, p }); const am = ammoFor(w.t, r); if (am) out.push({ it: am, p: [p[0] + 0.6, p[1] + 0.4] }); }
     out.push({ it: { k: 'r', t: 'scale', n: 1 }, p: [-5, 1.2] }, { it: { k: 'r', t: 'helmet', n: 1 }, p: [-4, -1.5] });
     for (let i = 0; i < 3; i++) out.push({ it: { k: 'r', t: i === 2 ? 'helmet' : 'leather', n: 1 }, p: near(8, 16) });
@@ -949,13 +1144,15 @@ export class Game {
       if (old) this.requestDrop([{ it: { k: 'r', t: old.t, n: 1, dur: old.dur }, p: [t.pos.x + 0.8, t.pos.z] }]);
       t.armor[slot] = { t: it.t, dur: it.dur ?? def.dur };
     }
+    else if (it.k === 'k') { t.tracker = true; if (me) this.audio.play('ping'); }
     else if (it.k === 'p') { for (const x of it.items || []) this.grant(t, x); if (me) this.hud.announce('', 'Supply pack: ' + (it.items || []).map(itemLabel).join(', '), 3); this.audio.play('pickup', t.pos); return; }
     else if (it.t === 'canteen') t.inv.canteen = 3;
     else if (it.t === 'iodine') t.inv.c.iodine += 5;
     else t.inv.c[it.t] = (t.inv.c[it.t] || 0) + (it.n || 1);
     this.picked(t, it);
   }
-  picked(t, it) { if (t === this.me) { this.audio.play('pickup'); this.hud.announce('', 'Picked up ' + itemLabel(it), 1.6); } }
+  picked(t, it) {
+    if (this.isSim(t) && !t.climb && !t.swim) t.pickT = 0.5; if (t === this.me) { this.audio.play('pickup'); this.hud.announce('', 'Picked up ' + itemLabel(it), 1.6); } }
   dropWeapon(t, idx) {
     const w = t.inv.w[idx]; if (!w || w.t === 'fists' || w.t === 'arrow') return;
     this.removeWeapon(t, idx);
@@ -1128,6 +1325,7 @@ export class Game {
     m.update(dt, {
       speed: t.alive && !t.sleeping && !(t.rollT > 0) && !t.rRoll && !(t.knockT > 0) ? sp : 0, grounded: t.grounded || climbing || perched, crouch: t.crouch, sprint: sp > 6.5, swim: t.swim,
       action: a ? a.anim : null, actionT: a ? a.t : 0, block: t.block, draw: t.draw, aiming: t.aiming, pitch: t.pitch,
+      deathDir: t.deathDir, land: t.landT > 0 ? t.landT / 0.35 : 0, pick: t.pickT > 0 ? t.pickT / 0.5 : 0, kneel: sim && t.channel && (t.channel.key === 'water' || t.channel.key === 'butcher' || t.channel.key === 'cook' || t.channel.key === 'campfire'),
       dead: !t.alive, deadT: t.deadT, limp: t.inj.leg, channel: sim ? !!t.channel : !!(R.flags & 64), hasAmmo: sim ? (t.inv.ammo[t.wdef.ammo] > 0) : !!(R.flags & 128),
       climb: climbing, climbMove: sim ? !!t.climb?.moving : Math.abs(t.vel.y) > 0.2, perch: perched, sleep: t.sleeping && t.alive,
       roll: sim ? (t.rollT > 0 ? 1 - t.rollT / 0.55 : -1) : (t.rRoll ? Math.min(0.999, (this.time - t.rRoll) / 0.55) : -1),
@@ -1295,6 +1493,7 @@ export class Game {
       let best = null, bd = 140 * 140; for (const b of this.world.berryBushes) { if (!b.has || b.type === 'poison') continue; const d = (b.x - p.x) ** 2 + (b.z - p.z) ** 2; if (d < bd) { bd = d; best = b; } }
       if (best) { B.goal = [best.x, best.z]; B.goalKind = 'berry'; B.target = best; return; }
     }
+    if (t.tracker && B.aggr > 0.5 && t.inv.w.length > 1 && t.hp > 50) { const n = this.nearestTribute(t).o; if (n && n.pos.distanceTo(p) < 250) { B.goal = [n.pos.x, n.pos.z]; B.goalKind = 'hunt'; return; } }
     const needs = t.inv.w.length < 3 || !t.inv.c.bandage || t.inv.canteen < 0 || !t.armor.body;
     if (needs) { const it = this.nearestItem(p, 70, false); if (it) { B.goal = [it.pos.x, it.pos.z]; B.goalKind = 'loot'; B.target = it.id; return; } }
     if (!B.goal || B.goalKind !== 'wander' || Math.hypot(B.goal[0] - p.x, B.goal[1] - p.z) < 4) {
@@ -1840,6 +2039,8 @@ export class Game {
     this.world.fireLight.intensity = 0;
     this.hud.destroy();
     U.zone.value = 9999; U.fadeR.value = 0;
+    this.world.grass.visible = true; if (this.stage) this.scene.remove(this.stage.g);
+    document.getElementById('trainHud')?.classList.add('hidden');
     document.getElementById('spectateBar').classList.add('hidden');
     document.getElementById('clickToPlay').classList.add('hidden');
     document.getElementById('chatInput').classList.add('hidden');
@@ -1897,4 +2098,18 @@ class Particles {
     }
     this.mesh.count = k; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
+}
+
+let MARBLE = null;
+function marbleTex() {
+  if (MARBLE) return MARBLE;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  x.fillStyle = '#eeeae2'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 40; i++) {
+    x.strokeStyle = `rgba(120,115,110,${0.08 + Math.random() * 0.15})`; x.lineWidth = 0.5 + Math.random() * 1.8; x.beginPath();
+    let px = Math.random() * S, py = Math.random() * S; x.moveTo(px, py);
+    for (let k = 0; k < 12; k++) { px += (Math.random() - 0.3) * 30; py += (Math.random() - 0.5) * 30; x.lineTo(px, py); } x.stroke();
+  }
+  MARBLE = new THREE.CanvasTexture(c); MARBLE.wrapS = MARBLE.wrapT = THREE.RepeatWrapping; MARBLE.repeat.set(4, 1); MARBLE.colorSpace = THREE.SRGBColorSpace;
+  return MARBLE;
 }

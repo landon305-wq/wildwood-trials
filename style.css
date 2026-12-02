@@ -103,6 +103,8 @@ input[type=range]{accent-color:var(--gold);width:180px}
 #subAnnounce{position:absolute;top:calc(22% + 54px);left:0;right:0;text-align:center;color:#fff;text-shadow:0 1px 6px #000;opacity:0;transition:opacity .5s;padding:0 16px}
 #subAnnounce.show{opacity:1}
 #countdown{position:absolute;top:36%;left:0;right:0;text-align:center;font-family:Cinzel,serif;font-size:120px;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.8)}
+#trainHud{position:absolute;top:50px;left:50%;transform:translateX(-50%);display:flex;gap:18px;align-items:center;background:rgba(0,0,0,.55);border:1px solid var(--line);padding:8px 18px;border-radius:999px;font-size:15px}
+#trainHud b{color:var(--gold);font-family:Cinzel,serif}
 #countdown.pop{animation:cdpop .9s ease-out}
 @keyframes cdpop{0%{transform:scale(1.7);opacity:0;color:#ffd27a}15%{transform:scale(1);opacity:1}100%{transform:scale(.92);opacity:.85}}
 #prompt{position:absolute;left:50%;top:62%;transform:translateX(-50%);background:rgba(0,0,0,.55);border:1px solid var(--line);padding:7px 14px;border-radius:8px;display:none;white-space:nowrap}
