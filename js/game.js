@@ -511,6 +511,8 @@ export class Game {
     const dur = w.cd * (t.inj.arm ? 1.25 : 1) * (t.stam < 20 ? 1.3 : 1) * (anim === 'overhead' ? 1.1 : 1) * (power ? 1.2 : 1) * (t.swim ? 1.35 : 1);
     t.action = { anim, t: 0, dur, hitAt: heavy ? 0.54 : 0.48, fired: false, kind: 'melee', power };
     t.cd = dur; t.stam -= w.stam * (power ? 1.8 : 1); t.stamUse = 1;
+    // long weapons lunge into their thrusts
+    if ((anim === 'thrust' || anim === 'thrustHigh') && w.reach >= 3 && !t.swim) { t.vel.x += Math.sin(t.yaw) * 3.2; t.vel.z += Math.cos(t.yaw) * 3.2; }
     this.audio.play(heavy ? 'heavySwing' : 'swing', t.pos, 0.8);
     if (power || Math.random() < 0.4) this.audio.voice('grunt', t.pos, t.f0);
   }

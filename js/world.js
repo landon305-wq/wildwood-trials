@@ -234,7 +234,8 @@ export class World {
     this.hTex.minFilter = this.hTex.magFilter = THREE.LinearFilter; this.hTex.needsUpdate = true;
 
     this.detailTex = makeDetailTexture();
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    const bumpTex = this.detailTex.clone(); bumpTex.repeat.set(150, 150); bumpTex.needsUpdate = true;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, bumpMap: bumpTex, bumpScale: 3.5 });
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = U.time; sh.uniforms.uZone = U.zone; sh.uniforms.uDetail = { value: this.detailTex };
       sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz;');
@@ -242,6 +243,9 @@ export class World {
         .replace('#include <color_fragment>', `#include <color_fragment>
           float dt1 = texture2D(uDetail, vWP.xz * 0.11).r, dt2 = texture2D(uDetail, vWP.xz * 0.013).g;
           diffuseColor.rgb *= 0.78 + 0.32 * dt1 + 0.18 * (dt2 - 0.5);
+          float g1 = texture2D(uDetail, vWP.xz * 0.55).r, g2 = texture2D(uDetail, vWP.xz * 1.9 + 0.37).r;
+          diffuseColor.rgb *= (0.9 + 0.2 * g1) * (0.9 + 0.18 * g2);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.05, 0.85), smoothstep(0.55, 0.8, texture2D(uDetail, vWP.xz * 0.035).g) * 0.5);
           float burnt = smoothstep(uZone, uZone + 6.0, length(vWP.xz));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.045, 0.04) * (0.7 + dt1 * 0.6), burnt * 0.95);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -481,7 +485,7 @@ export class World {
   // ---------- rocks, bushes, ferns, logs, mushrooms, berry bushes ----------
   buildProps() {
     const r = rng(31), n = this.n3;
-    const rocks = [], ferns = [], bushes = [], shrooms = [], logs = [];
+    const rocks = [], ferns = [], bushes = [], shrooms = [], logs = [], pebbles = [], twigs = [], leaves = [];
     for (let i = 0; i < 900; i++) {
       const x = (r() * 2 - 1) * 485, z = (r() * 2 - 1) * 485, h = this.heightAt(x, z);
       if (Math.hypot(x, z) < 60 || h < -2) continue;
@@ -516,6 +520,20 @@ export class World {
     this.streams.push(new Stream(this.scene, g.fern, bushMat, ferns, Rs * 0.8, { shadow: false }));
     this.streams.push(new Stream(this.scene, g.bush, bushMat, bushes, Rs, { shadow: this.q === 2 }));
     this.streams.push(new Stream(this.scene, g.shroom, plainMat, shrooms, 70, { shadow: false }));
+    const rc = rng(808);
+    for (let i = 0; i < 26000; i++) {
+      const x = (rc() * 2 - 1) * 470, z = (rc() * 2 - 1) * 470, h = this.heightAt(x, z);
+      if (h < 0.3 || h > 50) continue;
+      const fd = this.forestDensity(x, z), roll = rc(), v = rc();
+      if (roll < 0.35) { const s = 0.05 + rc() * 0.12, gr = 0.75 + v * 0.35; pebbles.push({ x, y: h - s * 0.2, z, s, sy: s * 0.6, ry: rc() * 6.3, c: [gr, gr * 0.98, gr * 0.93] }); }
+      else if (roll < 0.6) { if (rc() > fd + 0.15) continue; const s = 0.4 + rc() * 0.8; twigs.push({ x, y: h + 0.02, z, s, ry: rc() * 6.3, tz: Math.PI / 2, c: [0.8 + v * 0.3, 0.75 + v * 0.25, 0.7] }); }
+      else { if (rc() > fd + 0.05) continue; const s = 0.08 + rc() * 0.07; const k = rc(); leaves.push({ x, y: h + 0.015, z, s, ry: rc() * 6.3, tx: (rc() - 0.5) * 0.4, c: k < 0.4 ? [0.75, 0.45, 0.15] : k < 0.7 ? [0.6, 0.38, 0.18] : k < 0.85 ? [0.85, 0.65, 0.2] : [0.45, 0.5, 0.2] }); }
+    }
+    const clutterMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+    const CR = [35, 55, 75][this.q];
+    this.streams.push(new Stream(this.scene, g.pebble, clutterMat, pebbles, CR, { shadow: false }));
+    this.streams.push(new Stream(this.scene, g.twig, clutterMat, twigs, CR, { shadow: false }));
+    this.streams.push(new Stream(this.scene, g.leaf, clutterMat, leaves, CR * 0.8, { shadow: false }));
     this.streams.push(new Stream(this.scene, g.log, plainMat, logs, Rs));
 
     // Berry bushes (food). red = safe, blue = safe, purple-black = poisonous
@@ -820,7 +838,7 @@ function treeGeos(n, lo) {
 
 function propGeos(n) {
   const out = {};
-  const rock = displace(new THREE.SphereGeometry(1, 12, 9), n, 0.28, 0.8);
+  const rock = displace(displace(new THREE.SphereGeometry(1, 24, 18), n, 0.26, 0.8), n, 0.05, 3.2);
   out.rock = colorize(rock, (c, x, y, z) => { const v = 0.75 + 0.2 * n.noise(x * 3, z * 3 + y * 2); c.copy(srgb(0.46, 0.45, 0.42)).multiplyScalar(v); if (y > 0.55) c.lerp(srgb(0.3, 0.42, 0.18), smoothstep(0.55, 0.95, y) * 0.6); });
   // fern: radiating flattened fronds
   const fr = [];
@@ -834,6 +852,10 @@ function propGeos(n) {
   const stem = new THREE.CylinderGeometry(0.03, 0.04, 0.16, 8).translate(0, 0.08, 0);
   const cap = new THREE.SphereGeometry(0.09, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.6, 1).translate(0, 0.15, 0);
   colorize(stem, (c) => c.set(0xeae4d4)); colorize(cap, (c) => c.set(0xffffff));
+  out.pebble = colorize(displace(new THREE.SphereGeometry(1, 10, 7), n, 0.25, 2.5), (c, x, y, z) => c.copy(srgb(0.5, 0.49, 0.46)).multiplyScalar(0.8 + 0.25 * n.noise(x * 4, z * 4 + y)));
+  { const a = new THREE.CylinderGeometry(0.012, 0.02, 1, 5), b = new THREE.CylinderGeometry(0.006, 0.01, 0.35, 4); b.rotateZ(0.6); b.translate(0.08, 0.15, 0);
+    out.twig = colorize(mergeGeometries([a, b]), (c) => c.copy(srgb(0.32, 0.23, 0.15))); }
+  out.leaf = colorize(new THREE.SphereGeometry(1, 8, 4).scale(1, 0.04, 0.6), (c, x) => c.setRGB(1, 1, 1).multiplyScalar(0.85 + 0.15 * Math.abs(x)));
   out.shroom = mergeGeometries([stem, cap]);
   const log = new THREE.CylinderGeometry(0.28, 0.32, 4.5, 12, 2);
   out.log = colorize(log, (c, x, y, z) => { const end = Math.abs(y) > 2.2 && Math.hypot(x, z) < 0.27; c.copy(end ? srgb(0.6, 0.48, 0.3) : srgb(0.3, 0.22, 0.14)).multiplyScalar(0.8 + 0.2 * Math.sin(y * 5)); });
