@@ -390,9 +390,18 @@ function buildShip(w) {
   const hull = new THREE.Mesh(hg, wood); hull.castShadow = hull.receiveShadow = true; S.add(hull);
   // deck
   const sh = new THREE.Shape(); for (let i = 0; i <= 40; i++) { const lx = -H2 + i / 40 * L; sh[i ? 'lineTo' : 'moveTo'](lx, hullHW(lx) + 0.05); } for (let i = 40; i >= 0; i--) { const lx = -H2 + i / 40 * L; sh.lineTo(lx, -hullHW(lx) - 0.05); }
-  const dg = new THREE.ShapeGeometry(sh, 4); dg.rotateX(Math.PI / 2); const dp = dg.attributes.position, duv = dg.attributes.uv; for (let i = 0; i < dp.count; i++) duv.setXY(i, dp.getX(i) / 6, dp.getZ(i) / 6);
-  const dk = new THREE.Mesh(dg, deckMat); dk.position.y = deck + 0.02; dk.receiveShadow = true; S.add(dk);
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = m.receiveShadow = true; S.add(m); return m; };
+  // the deck: a solid planked floor (extruded so it has thickness) that faces up
+  const dg = new THREE.ExtrudeGeometry(sh, { depth: 0.25, bevelEnabled: false, curveSegments: 4 }); dg.rotateX(-Math.PI / 2);
+  { const dp = dg.attributes.position, duv = dg.attributes.uv; for (let i = 0; i < dp.count; i++) duv.setXY(i, dp.getX(i) / 6, dp.getZ(i) / 6); }
+  deckMat.side = THREE.DoubleSide;
+  const dk = new THREE.Mesh(dg, deckMat); dk.position.y = deck - 0.23; dk.receiveShadow = true; dk.castShadow = true; S.add(dk);
+  // a second floor lower in the hull (the hold), so looking down past the rails never shows an empty shell
+  const hold = new THREE.Mesh(new THREE.ShapeGeometry(sh, 4).rotateX(-Math.PI / 2).scale(0.92, 1, 0.82), deckMat); hold.position.y = -0.9; S.add(hold);
+  // deck beams under the floor and a hatch with a grate
+  for (let lx = -H2 + 3; lx < H2 - 2; lx += 2.2) add(new THREE.BoxGeometry(0.25, 0.25, hullHW(lx) * 2 - 0.2), dark, lx, deck - 0.36, 0);
+  add(new THREE.BoxGeometry(2.0, 0.12, 1.6), dark, 0.2, deck + 0.06, 0);
+  for (let k = -3; k <= 3; k++) add(new THREE.BoxGeometry(0.08, 0.06, 1.5), wood, 0.2 + k * 0.26, deck + 0.14, 0);
   // stern cabin with door, windows and a railed roof
   const cabX0 = -H2 + 0.6, cabX1 = -H2 + 6.2, cabW = hullHW(-H2 + 3) * 2 - 0.9;
   add(new THREE.BoxGeometry(cabX1 - cabX0, 2.4, cabW), wood, (cabX0 + cabX1) / 2, deck + 1.2, 0);
@@ -451,6 +460,9 @@ function buildShip(w) {
   for (let lz = -hullHW(-H2) + 0.2; lz <= hullHW(-H2) - 0.2; lz += 0.7) { const [x, z] = shipWorld(-H2 + 0.25, lz); w.addCollider(x, z, 0.35, 99, 'h'); }
   { const [x, z] = shipWorld(H2 - 0.2, 0); w.addCollider(x, z, 0.4, 99, 'h'); }
   for (let lx = cabX0 + 0.5; lx <= cabX1 - 0.4; lx += 0.9) for (let lz = -cabW / 2 + 0.4; lz <= cabW / 2 - 0.4; lz += 0.9) { const [x, z] = shipWorld(lx, lz); w.addCollider(x, z, 0.55, 99, 'h'); }
+  // spars, cabin, ladders and grate use the same weathered planks without per-vertex tint
+  const woodPlain = wood.clone(); woodPlain.vertexColors = false; woodPlain.color.set(0xb89a78);
+  S.traverse(o => { if (o.isMesh && o.material === wood && !o.geometry.attributes.color) o.material = woodPlain; });
   w.ship = S;
 }
 // a random point on the open deck (for loot)
