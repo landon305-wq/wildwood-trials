@@ -202,6 +202,7 @@ export class Game {
   // ---------------- main update ----------------
   update(dt) {
     dt = Math.min(dt, 0.05);
+    if (this.cutscene) { this.updateCutscene(dt); return; }
     this.time += dt;
     const wasCountdown = this.phase === 'countdown';
     this.phase = this.time < 0 ? 'countdown' : (this.over ? 'over' : 'play');
@@ -217,6 +218,8 @@ export class Game {
         const c = t === this.me ? pc : (t.bot ? this.botControl(t, dt) : blankCtrl());
         this.simulate(t, c, dt);
         this.syncArrowWeapon(t);
+        t.chaseT = (t.chaseT ?? 4 + Math.random() * 8) - dt;
+        if (t.chaseT <= 0 && t.alive) { t.chaseT = 7 + Math.random() * 9; if (this.isChasing(t)) this.voice(t, 'chase'); }
         t.apT = (t.apT || 0) - dt; if (t.apT <= 0 && t.alive) { t.apT = 0.2; this.autoPickup(t); }
       } else this.remoteUpdate(t, dt);
     }
@@ -515,6 +518,16 @@ export class Game {
     t.action = { anim: 'throw', t: 0, dur: 0.5, hitAt: 0.42, fired: false, kind: 'throwWeapon', wt, aimPoint, power };
     t.cd = 0.6; t.stam -= 10; t.stamUse = 1; t.throwAimT = 0; this.audio.voice('grunt', t.pos, t.f0);
   }
+  // running hard at another tribute who is ahead of you
+  isChasing(t) {
+    const sp = Math.hypot(t.vel.x, t.vel.z); if (sp < 4.3 || this.phase !== 'play') return false;
+    for (const o of this.tributes) {
+      if (o === t || !o.alive) continue;
+      const dx = o.pos.x - t.pos.x, dz = o.pos.z - t.pos.z, d = Math.hypot(dx, dz);
+      if (d > 4 && d < 32 && (dx * t.vel.x + dz * t.vel.z) / (d * sp) > 0.75) return true;
+    }
+    return false;
+  }
   // hitting a trunk shakes anyone climbing it; enough shaking knocks a perched tribute out
   upTree(o) { return this.isSim(o) ? !!o.climb : !!(o.remote.flags & 1536); }
   chopTree(t, w) {
@@ -801,20 +814,63 @@ export class Game {
     el('endSub').textContent = k ? `Killed by ${k.name} (${m.cause})` : `You ${(m.cause || 'died').replace(/^was /, 'were ')}.`;
     el('endStats').innerHTML = `<div><b>#${m.place}</b>Placement</div><div><b>${this.me.kills}</b>Kills</div><div><b>${fmtTime(Math.max(0, this.time))}</b>Survived</div><div><b>${this.aliveCount()}</b>Still alive</div>`;
     el('spectateBtn').classList.remove('hidden');
-    setTimeout(() => el('endScreen').classList.add('show'), 1800);
+    setTimeout(() => { if (!this.cutscene && !this.over) el('endScreen').classList.add('show'); }, 1800);
   }
   handleEnd(m) {
     if (this.over) return;
     this.over = true;
     const w = m.winner && this.tmap.get(m.winner);
-    const el = (id) => document.getElementById(id);
     document.exitPointerLock();
-    this.audio.play('gong');
-    if (w === this.me) { el('endTitle').textContent = 'Victor of the Wildwood'; el('endSub').textContent = 'You outlasted every other tribute.'; this.audio.play('chime'); }
+    document.getElementById('spectateBar').classList.add('hidden');
+    document.getElementById('endScreen').classList.remove('show');
+    // every mutt flees; the arena falls silent apart from the fanfare
+    for (const [id, mm] of this.mutts) { this.group.remove(mm.model.obj); this.mutts.delete(id); }
+    this.audio.play('cannon');
+    if (!w) { this.showResults(null); return; }
+    // --- crowning cutscene ---
+    this.hud.el.hud.classList.add('hidden');
+    const crown = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: 0xe0b347, metalness: 1, roughness: 0.25, envMap: this.world.envTex, emissive: 0x3a2400 });
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.125, 0.07, 28, 1, true), gold); band.material.side = THREE.DoubleSide; crown.add(band);
+    for (let i = 0; i < 8; i++) {
+      const a2 = i / 8 * Math.PI * 2, sp = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.09, 8), gold);
+      sp.position.set(Math.cos(a2) * 0.128, 0.075, Math.sin(a2) * 0.128); crown.add(sp);
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshStandardMaterial({ color: i % 2 ? 0xc0182a : 0x1a6ad0, emissive: i % 2 ? 0x400008 : 0x081a40, roughness: 0.1 }));
+      gem.position.set(Math.cos(a2) * 0.131, 0.0, Math.sin(a2) * 0.131); crown.add(gem);
+    }
+    crown.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    w.model.b.head.add(crown);
+    w.sleeping = false; w.climb = null; w.knockT = 0; w.action = null; w.block = false; w.draw = 0;
+    if (w.swim) w.pos.y = -1.25; else w.pos.y = this.world.heightAt(w.pos.x, w.pos.z);
+    this.cutscene = { t: 0, w, crown, done: false };
+    setTimeout(() => this.audio.victory(), 900);
+  }
+  updateCutscene(dt) {
+    const C = this.cutscene, w = C.w, m = w.model, cam = this.camera;
+    C.t += dt;
+    // crown floats down from above and settles on the victor's head
+    const k = Math.min(1, Math.max(0, (C.t - 1.5) / 3.5)), e = 1 - Math.pow(1 - k, 3);
+    C.crown.position.set(0, 0.17 + (1 - e) * 2.2, 0); C.crown.rotation.y = (1 - e) * 6;
+    m.obj.position.copy(w.pos); m.obj.rotation.y = w.yaw;
+    m.update(dt, { speed: 0, grounded: true, swim: w.swim, pitch: 0, victory: C.t > 0.6 });
+    // sparkles
+    if (C.t > 4.5 && Math.random() < dt * 12) this.particles.emit(new THREE.Vector3(w.pos.x + (Math.random() - 0.5) * 1.5, w.pos.y + 2.4, w.pos.z + (Math.random() - 0.5) * 1.5), 3, 0xffd45a, 2, 0.03, 1.4, -0.6);
+    this.particles.update(dt);
+    // slow orbit that starts wide and closes in on the crowned victor
+    const ang = w.yaw - 0.7 + C.t * 0.12, rad = 6.5 - Math.min(1, C.t / 6) * 3, hgt = w.pos.y + 1.4 + (1 - Math.min(1, C.t / 6)) * 1.5;
+    cam.position.set(w.pos.x + Math.sin(ang) * rad, hgt, w.pos.z + Math.cos(ang) * rad);
+    cam.lookAt(w.pos.x, w.pos.y + 1.65, w.pos.z);
+    if (Math.abs(cam.fov - 50) > 0.1) { cam.fov += (50 - cam.fov) * Math.min(1, dt * 2); cam.updateProjectionMatrix(); }
+    this.world.setTime(this.tod() % 1, w.pos);
+    this.world.update(dt, cam.position);
+    U.time.value += dt;
+    if (C.t > 11 && !C.done) { C.done = true; this.showResults(w); }
+  }
+  showResults(w) {
+    const el = (id) => document.getElementById(id);
+    if (w === this.me) { el('endTitle').textContent = 'Victor of the Wildwood'; el('endSub').textContent = 'You outlasted every other tribute.'; }
     else { el('endTitle').textContent = w ? `${w.name} is the Victor` : 'No one survived'; el('endSub').textContent = this.me.alive ? '' : el('endSub').textContent; }
     el('endStats').innerHTML = `<div><b>#${w === this.me ? 1 : this.me.place || 2}</b>Placement</div><div><b>${this.me.kills}</b>Kills</div><div><b>${fmtTime(Math.max(0, this.time))}</b>Match length</div><div><b>${w ? w.kills : 0}</b>Victor's kills</div>`;
     el('spectateBtn').classList.add('hidden');
-    document.getElementById('spectateBar').classList.add('hidden');
     el('endScreen').classList.add('show');
   }
   startSpectate() { document.getElementById('endScreen').classList.remove('show'); this.nextSpectate(); this.app.renderer.domElement.requestPointerLock(); }
@@ -1445,11 +1501,13 @@ export class Game {
       const stop = T.perched || leap ? 1.6 : 1.5;
       if (d > stop) { sp = T.swim ? 3 : (m.kind === 'herder' ? 7.25 : 7.1); tx = dx / d; tz = dz / d; if (W.waterDepth(m.pos.x + tx * 2, m.pos.z + tz * 2) > 0.7 && !m.zq) sp = 0; }
       const reachOk = Math.abs(dy) < 1.5 || leap;
-      if (d < (m.kind === 'herder' ? 2.4 : 2.1) && m.atkCd <= 0 && reachOk) {
+      if (!m.approached && d < 35) { m.approached = true; this.beastSnd('mutt_approach', m.pos); }
+      if (d < (m.kind === 'herder' ? 2.4 : 2.1) && m.atkCd <= 0 && reachOk && !(m.zq && !this.outsideZone(T))) {
         m.atkCd = m.kind === 'herder' ? 1.3 : 1.2; m.attackT = 0.001; this.audio.play('bite', m.pos);
         const herder = m.kind === 'herder';
         setTimeout(() => {
           if (!m.alive || !T.alive || Math.hypot(T.pos.x - m.pos.x, T.pos.z - m.pos.z) > 3) return;
+          if (m.zq && !this.outsideZone(T)) return; // safe again: the attack never lands
           if (!(Math.abs(T.pos.y - m.pos.y) < 1.5 || leap)) return;
           this.dealDamage(T, { amt: herder ? 17 : 11, from: null, loc: Math.random() < 0.5 ? 'leg' : 'arm', bleed: herder ? 0.55 : 0.45, cause: herder ? 'was run down by a herder mutt' : 'was mauled by mutts', dir: { x: T.pos.x - m.pos.x, z: T.pos.z - m.pos.z, n: true }, melee: true }, null);
           if (leap && Math.random() < 0.35) this.dealDamage(T, { amt: 0, shake: 100, from: null }, null);
@@ -1477,7 +1535,7 @@ export class Game {
       else goal.set(T.pos.x + Math.cos(m.orbit) * 3.5, head + 3.2 + Math.sin(m.orbit * 2) * 0.6, T.pos.z + Math.sin(m.orbit) * 3.5);
       if (m.dive > 0) {
         m.dive -= dt;
-        if (m.atkCd <= 0 && m.pos.distanceTo(tmpV.set(T.pos.x, head, T.pos.z)) < 1.3) {
+        if (m.atkCd <= 0 && m.pos.distanceTo(tmpV.set(T.pos.x, head, T.pos.z)) < 1.3 && !(m.zq && !this.outsideZone(T))) {
           m.atkCd = 1.0; m.attackT = 0.001; m.dive = 0; this.audio.play('bite', m.pos, 0.5);
           this.dealDamage(T, { amt: 5, from: null, loc: Math.random() < 0.4 ? 'head' : 'arm', bleed: 0.25, cause: 'was torn apart by crows', dir: { x: m.vel.x, z: m.vel.z, n: true }, melee: false }, null);
         }
@@ -1504,7 +1562,7 @@ export class Game {
       for (const t of this.tributes) {
         if (!t.alive) continue;
         const h = Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z), dy = t.pos.y - m.pos.y;
-        if (h < 4.5 && dy > -3 && dy < 9) this.dealDamage(t, { amt: 2.5, from: null, loc: 'torso', poison: 2, gas: true, cause: 'choked on a poison wisp' }, null);
+        if (h < 4.5 && dy > -3 && dy < 9 && !(m.zq && !this.outsideZone(t))) this.dealDamage(t, { amt: 2.5, from: null, loc: 'torso', poison: 2, gas: true, cause: 'choked on a poison wisp' }, null);
       }
     }
     m.barkT = (m.barkT ?? Math.random() * 3) - dt;

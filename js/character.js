@@ -376,6 +376,11 @@ export class Humanoid {
       if (!s.aiming) { T.shL[0] = -0.4; T.shR[0] = -0.4; T.elL[0] = -0.8; T.elR[0] = -0.8; }
     }
     if (s.sleep) { T.head[0] = 0.6; T.shL[0] = -0.6; T.shR[0] = -0.6; T.elL[0] = -1.6; T.elR[0] = -1.6; if (!s.perch) { T.thL[0] = -1.0; T.thR[0] = -0.9; T.knL[0] = 1.5; T.knR[0] = 1.4; } }
+    if (s.victory) { // arms raised in triumph
+      const k = Math.sin(this.t * 2.2) * 0.08;
+      T.shL[0] = -2.85 + k; T.shR[0] = -2.85 - k; T.shL[2] = 0.35; T.shR[2] = -0.35; T.elL[0] = -0.35; T.elR[0] = -0.35;
+      T.spine[0] = -0.12; T.chest[0] = -0.08; T.head[0] = -0.3; hipY = 0.98;
+    }
     // aim pitch for chest/head
     if (!s.dead && !s.sleep) { T.chest[0] += -pitch * 0.25; T.head[0] += -pitch * 0.35; }
     // death

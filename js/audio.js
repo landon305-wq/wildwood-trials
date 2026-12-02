@@ -281,9 +281,10 @@ export class AudioEngine {
   voice(kind, pos, f0 = 125) {
     const ctx = this.ctx; if (!ctx) return;
     if (f0 < 20) f0 *= 125;
-    const range = { grunt: 30, pain: 55, scream: 115, breath: 14 }[kind] || 60;
+    const range = { grunt: 30, pain: 55, scream: 115, breath: 14, chase: 70 }[kind] || 60;
     const sp = this.spatial(pos, range); if (!sp) return;
     if (this.playCustom('voice_' + kind + (f0 > 165 ? '_high' : '_low'), sp) || this.playCustom('voice_' + kind, sp, 1, f0 > 165 ? 1.12 : 0.9)) return;
+    if (kind === 'chase') return; // only exists as a recorded sound
     const o = this.out(sp), t = ctx.currentTime + 0.005, r = Math.random, pick = (a) => a[Math.floor(r() * a.length)];
     if (kind === 'breath') { this.noise(t, 0.35, 'bandpass', 1100, 0.12, o, 1.5); this.noise(t + 0.45, 0.4, 'bandpass', 800, 0.1, o, 1.5); return; }
     const VOW = {
@@ -367,6 +368,26 @@ export class AudioEngine {
     this.noise(t, 2.6, 'lowpass', 420, 0.55, hp, 0.7, 120);   // rolling echo
     this.tone(t, 'sine', 75, 45, 1.2, 0.35, hp);                // light low end
   }
+  // Victory fanfare for the crowning cutscene (or sounds.json 'victory_music' if provided)
+  victory() {
+    const ctx = this.ctx; if (!ctx) return;
+    this.setMode('victory');
+    if (this.custom?.victory_music?.length) { const s = ctx.createBufferSource(); s.buffer = this.custom.victory_music[0]; s.connect(this.music); s.start(); this.musicSrc = s; return; }
+    const t0 = ctx.currentTime + 0.3, spb = 60 / 84;
+    const CH = [[60, 64, 67], [65, 69, 72], [67, 71, 74], [60, 64, 67], [57, 60, 64], [65, 69, 72], [67, 71, 74], [60, 64, 67, 72]];
+    const BASS = [48, 53, 55, 48, 45, 53, 55, 36];
+    const MEL = [[0, 72, 1], [1, 76, 1], [2, 79, 2], [4, 77, 1], [5, 76, 1], [6, 74, 2], [8, 76, 1.5], [9.5, 77, 0.5], [10, 79, 2], [12, 81, 2], [14, 79, 2],
+      [16, 76, 1], [17, 77, 1], [18, 79, 2], [20, 84, 2], [22, 83, 2], [24, 81, 1], [25, 79, 1], [26, 77, 1], [27, 74, 1], [28, 72, 4]];
+    for (let bar = 0; bar < 8; bar++) {
+      const tb = t0 + bar * 4 * spb;
+      for (const n of CH[bar]) this.pad(mtof(n), tb, spb * (bar === 7 ? 8 : 4), 0.07);
+      this.bass(mtof(BASS[bar]), tb, spb * 4, 0.18);
+      this.taiko(tb, 0.9); this.taiko(tb + spb * 2, 0.6);
+      for (let h = 0; h < 8; h++) this.pluck(mtof(CH[bar][h % 3] + 12), tb + h * spb / 2, 0.035);
+      if (bar === 6) for (let k = 0; k < 8; k++) this.taiko(tb + spb * 3 + k * spb / 8, 0.25 + k * 0.06);
+    }
+    for (const [at, n, dur] of MEL) { this.horn(mtof(n), t0 + at * spb, dur * spb, 0.1); this.horn(mtof(n - 12), t0 + at * spb, dur * spb, 0.05); }
+  }
   howl(pos) {
     const ctx = this.ctx; if (!ctx) return;
     const sp = this.spatial(pos, 260); if (!sp) return;
@@ -381,7 +402,7 @@ export class AudioEngine {
   play(name, pos = null, vol = 1) {
     const ctx = this.ctx; if (!ctx) return;
     const global = ['cannon', 'gong', 'thud', 'bell'].includes(name);
-    const sp = this.spatial(pos, global ? 1e9 : { bow: 80, bark: 110, caw: 90, howl: 200, growl: 60 }[name] || 55); if (!sp) return;
+    const sp = this.spatial(pos, global ? 1e9 : { bow: 80, bark: 110, caw: 90, howl: 200, growl: 60, mutt_approach: 90 }[name] || 55); if (!sp) return;
     if (global) { sp.gain = 1; sp.pan = 0; }
     sp.gain *= vol;
     if (name !== 'cannon' && this.playCustom(name, sp)) return;
