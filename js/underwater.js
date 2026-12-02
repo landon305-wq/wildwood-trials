@@ -2,18 +2,18 @@
 // schools of fish, bubbles from divers, drifting silt and shafts of light from the surface.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAKES, riverX, U } from './world.js';
+import { U } from './world.js';
 
 const SURF = 0;
 
 export class Underwater {
   constructor(parent, world) {
     this.world = world; this.g = new THREE.Group(); parent.add(this.g);
-    const W = world, R = Math.random;
+    const W = world, R = Math.random, LAKES = world.lakes, riverX = world.riverX;
     // ---- where the water is ----
     const spots = [];
     const pick = () => {
-      if (R() < 0.62) { const [lx, lz, lr] = LAKES[Math.floor(R() * LAKES.length)], a = R() * 6.28, d = Math.sqrt(R()) * lr; return [lx + Math.cos(a) * d, lz + Math.sin(a) * d]; }
+      if (!riverX || R() < 0.62) { const [lx, lz, lr] = LAKES[Math.floor(R() * LAKES.length)], a = R() * 6.28, d = Math.sqrt(R()) * lr; return [lx + Math.cos(a) * d, lz + Math.sin(a) * d]; }
       const z = -470 + R() * 940; return [riverX(z) + (R() - 0.5) * 22, z];
     };
     for (let i = 0; i < 12000 && spots.length < 2600; i++) { const [x, z] = pick(), dp = W.waterDepth(x, z); if (dp > 0.9) spots.push([x, z, dp]); }

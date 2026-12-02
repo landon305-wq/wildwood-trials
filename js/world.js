@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { rng, Simplex2, clamp, smoothstep, lerp } from './noise.js';
+import { D_LAKES, desertHeight, desertColor, buildDesertTrees, buildDesertProps, buildDesertCenter } from './desert.js';
 
 export const SIZE = 1000, HALF = 500, N = 384, CELL = SIZE / N, PLAY = 470;
 export const LAKES = [[-190, 120, 62], [-70, -270, 48], [150, -160, 36], [-330, -120, 40], [60, 300, 44]];
@@ -35,7 +36,7 @@ function displace(geo, noise, amt, freq) {
 }
 
 // Inject wind sway + fire-burn effects into standard materials
-function inject(mat, { wind = 0, collapse = false, burn = '0.05,0.04,0.035' } = {}) {
+export function inject(mat, { wind = 0, collapse = false, burn = '0.05,0.04,0.035' } = {}) {
   const vtx = (sh) => {
     sh.uniforms.uTime = U.time; sh.uniforms.uZone = U.zone;
     sh.vertexShader = 'uniform float uTime;\nuniform float uZone;\nvarying float vBurn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -76,7 +77,7 @@ function inject(mat, { wind = 0, collapse = false, burn = '0.05,0.04,0.035' } = 
 }
 
 // Streams instances near the camera into an InstancedMesh (fast for thousands of objects)
-class Stream {
+export class Stream {
   constructor(scene, geo, mat, list, radius, { shadow = true, receive = true, lodGeo = null, lodR = 75 } = {}) {
     this.n = list.length; this.radius = radius; this.lodR = lodR;
     this.mats = new Float32Array(this.n * 16); this.cols = new Float32Array(this.n * 3);
@@ -120,9 +121,20 @@ class Stream {
 }
 
 export class World {
-  static async create(renderer, scene, quality, progress = () => { }) {
-    const w = new World(renderer, scene, quality);
-    const steps = [
+  static async create(renderer, scene, quality, progress = () => { }, biome = 'forest') {
+    const w = new World(renderer, scene, quality, biome);
+    const D = biome === 'desert';
+    const steps = D ? [
+      ['Raising the dunes…', () => w.buildHeights()],
+      ['Filling the oasis…', () => w.buildTerrain()],
+      ['Pouring the water…', () => w.buildWater()],
+      ['Painting the sky…', () => w.buildSky()],
+      ['Planting palms…', () => w.buildTrees()],
+      ['Scattering stones and bones…', () => w.buildProps()],
+      ['Growing the oasis grass…', () => w.buildGrass()],
+      ['Raising the ruins and mooring the ship…', () => w.buildCornucopia()],
+      ['Lighting the fire line…', () => w.buildFire()],
+    ] : [
       ['Shaping the land…', () => w.buildHeights()],
       ['Carving rivers and lakes…', () => w.buildTerrain()],
       ['Filling the water…', () => w.buildWater()],
@@ -138,8 +150,10 @@ export class World {
     return w;
   }
 
-  constructor(renderer, scene, quality) {
+  constructor(renderer, scene, quality, biome = 'forest') {
     this.renderer = renderer; this.scene = scene; this.q = quality; // 0 low, 1 med, 2 high
+    this.biome = biome; this.root = new THREE.Group(); this.root.name = 'world-' + biome; scene.add(this.root);
+    this.lakes = biome === 'desert' ? D_LAKES : LAKES; this.riverX = biome === 'desert' ? null : riverX;
     this.n1 = new Simplex2(rng(1337)); this.n2 = new Simplex2(rng(4242)); this.n3 = new Simplex2(rng(77));
     this.colliders = []; this.grid = new Map(); this.streams = [];
     const pm = new THREE.PMREMGenerator(renderer);
@@ -147,8 +161,15 @@ export class World {
     this.berryBushes = []; this.shore = []; this.crateSpots = [];
   }
 
+  dispose() {
+    this.scene.remove(this.root);
+    this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach(x => x.dispose && x.dispose()); });
+    if (this.motes) { this.motes.geometry.dispose(); }
+  }
+
   // ---------- heights ----------
   rawHeight(x, z) {
+    if (this.biome === 'desert') return desertHeight(this, x, z);
     const n = this.n1, d = Math.hypot(x, z);
     let h = 7 + n.fbm(x * 0.0035, z * 0.0035, 5) * 16;
     const r = 1 - Math.abs(n.fbm(x * 0.0022 + 40, z * 0.0022 - 17, 4));
@@ -203,6 +224,7 @@ export class World {
       const k = j * S + i, x = -HALF + i * CELL, z = -HALF + j * CELL, h = this.H[k];
       pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z; uv[k * 2] = i / N; uv[k * 2 + 1] = j / N;
       this.normalAt(x, z, nrm);
+      if (this.biome === 'desert') { this.G[k] = desertColor(this, x, z, h, nrm, c); col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b; continue; }
       const v = this.n3.fbm(x * 0.02, z * 0.02, 3), fd = this.forestDensity(x, z), d = Math.hypot(x, z);
       c.copy(C.lush).lerp(C.dry, smoothstep(-0.2, 0.6, v) * 0.7);
       c.lerp(C.deep, fd * 0.6); c.lerp(tmp.copy(C.litter), fd * smoothstep(0, 0.5, this.n3.noise(x * 0.05, z * 0.05)) * 0.55);
@@ -237,9 +259,9 @@ export class World {
     const bumpTex = this.detailTex.clone(); bumpTex.repeat.set(150, 150); bumpTex.needsUpdate = true;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, bumpMap: bumpTex, bumpScale: 3.5 });
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = U.time; sh.uniforms.uZone = U.zone; sh.uniforms.uDetail = { value: this.detailTex }; sh.uniforms.uDay = U.day;
+      sh.uniforms.uTime = U.time; sh.uniforms.uZone = U.zone; sh.uniforms.uDetail = { value: this.detailTex }; sh.uniforms.uDay = U.day; sh.uniforms.uDesert = { value: this.biome === 'desert' ? 1 : 0 };
       sh.vertexShader = 'varying vec3 vWP;\nvarying vec3 vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
-      sh.fragmentShader = 'uniform float uTime;\nuniform float uZone;\nuniform float uDay;\nuniform sampler2D uDetail;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + sh.fragmentShader
+      sh.fragmentShader = 'uniform float uTime;\nuniform float uZone;\nuniform float uDay;\nuniform float uDesert;\nuniform sampler2D uDetail;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + sh.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
           float dt1 = texture2D(uDetail, vWP.xz * 0.11).r, dt2 = texture2D(uDetail, vWP.xz * 0.013).g;
           diffuseColor.rgb *= 0.78 + 0.32 * dt1 + 0.18 * (dt2 - 0.5);
@@ -250,6 +272,7 @@ export class World {
           float slope = 1.0 - clamp(vWN.y, 0.0, 1.0);
           float strata = texture2D(uDetail, vec2(vWP.x * 0.04 + vWP.z * 0.03, vWP.y * 0.35)).r * 0.6 + texture2D(uDetail, vWP.xz * 0.3 + vWP.y * 0.2).g * 0.4;
           vec3 rockCol = mix(vec3(0.33, 0.31, 0.29), vec3(0.55, 0.53, 0.49), strata) * (0.8 + 0.3 * sin(vWP.y * 2.6 + strata * 5.0) * 0.5);
+          rockCol *= mix(vec3(1.0), vec3(1.45, 0.98, 0.66), uDesert); // sandstone in the desert
           diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, smoothstep(0.22, 0.42, slope));
           float burnt = smoothstep(uZone, uZone + 6.0, length(vWP.xz));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.045, 0.04) * (0.7 + dt1 * 0.6), burnt * 0.95);
@@ -273,7 +296,7 @@ export class World {
     };
     this.terrain = new THREE.Mesh(geo, mat);
     this.terrain.receiveShadow = true;
-    this.scene.add(this.terrain);
+    this.root.add(this.terrain);
 
     // shoreline points (for bots finding water) & crate spots
     const r = rng(555);
@@ -299,11 +322,11 @@ export class World {
       transparent: true, side: THREE.DoubleSide,
       uniforms: {
         uTime: U.time, uH: { value: this.hTex }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunI: { value: 1 },
-        uSky: { value: new THREE.Color(0.6, 0.75, 0.85) }, uFog: { value: new THREE.Color() }, uFogNear: { value: 30 }, uFogFar: { value: 340 }, uLight: { value: 1 },
+        uSky: { value: new THREE.Color(0.6, 0.75, 0.85) }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uFog: { value: new THREE.Color() }, uFogNear: { value: 30 }, uFogFar: { value: 340 }, uLight: { value: 1 },
       },
       vertexShader: `varying vec3 vWP; varying float vDepth;
         void main(){ vec4 w = modelMatrix * vec4(position,1.0); vWP = w.xyz; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform float uTime; uniform sampler2D uH; uniform vec3 uSun; uniform float uSunI; uniform vec3 uSky; uniform vec3 uFog; uniform float uFogNear; uniform float uFogFar; uniform float uLight;
+      fragmentShader: `uniform float uTime; uniform sampler2D uH; uniform vec3 uSun; uniform float uSunI; uniform vec3 uSky; uniform vec3 uFog; uniform float uFogNear; uniform float uFogFar; uniform float uLight; uniform vec3 uTint;
         varying vec3 vWP; varying float vDepth;
         void main(){
           vec2 uv = (vWP.xz + ${HALF.toFixed(1)}) / ${SIZE.toFixed(1)} * ${(N / (N + 1)).toFixed(6)} + ${(0.5 / (N + 1)).toFixed(6)};
@@ -325,7 +348,7 @@ export class World {
             return;
           }
           float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-          vec3 col = mix(vec3(0.16, 0.36, 0.3), vec3(0.03, 0.12, 0.15), depth) * uLight;
+          vec3 col = mix(vec3(0.16, 0.36, 0.3), vec3(0.03, 0.12, 0.15), depth) * uLight * uTint;
           col = mix(col, uSky, fres * 0.65);
           float spec = pow(max(dot(reflect(-uSun, N), V), 0.0), 90.0) * uSunI;
           col += vec3(1.0, 0.95, 0.85) * spec * 1.6;
@@ -340,15 +363,15 @@ export class World {
     });
     this.water = new THREE.Mesh(geo, this.waterMat);
     this.water.position.y = 0; this.water.renderOrder = 2;
-    this.scene.add(this.water);
+    this.root.add(this.water);
   }
 
   // ---------- sky + lights ----------
   buildSky() {
     this.sky = new Sky(); this.sky.scale.setScalar(4500);
     const su = this.sky.material.uniforms;
-    su.turbidity.value = 5; su.rayleigh.value = 1.4; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.82;
-    this.scene.add(this.sky);
+    su.turbidity.value = this.biome === 'desert' ? 9 : 5; su.rayleigh.value = this.biome === 'desert' ? 1.0 : 1.4; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.82;
+    this.root.add(this.sky);
     // stars
     const sp = new Float32Array(1800 * 3), r = rng(9);
     for (let i = 0; i < 1800; i++) {
@@ -357,10 +380,10 @@ export class World {
     }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
-    this.scene.add(this.stars);
+    this.root.add(this.stars);
 
     this.hemi = new THREE.HemisphereLight(0xcfe6ff, 0x3a4a22, 1.2);
-    this.scene.add(this.hemi);
+    this.root.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff1d6, 3.2);
     const shadows = this.q > 0;
     this.sun.castShadow = shadows;
@@ -369,11 +392,11 @@ export class World {
     const sc = this.sun.shadow.camera; sc.left = -75; sc.right = 75; sc.top = 75; sc.bottom = -75; sc.near = 1; sc.far = 400;
     this.sun.shadow.radius = 3;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.6;
-    this.scene.add(this.sun); this.scene.add(this.sun.target);
+    this.root.add(this.sun); this.root.add(this.sun.target);
     this.scene.fog = new THREE.Fog(0x9fb5a6, 30, 340);
     this.sunDir = new THREE.Vector3();
     this.fireLight = new THREE.PointLight(0xff6a20, 0, 90, 1.6);
-    this.scene.add(this.fireLight);
+    this.root.add(this.fireLight);
     this.setTime(0.32, new THREE.Vector3());
   }
   // tod 0..1 (0.25 sunrise, 0.5 noon, 0.75 sunset)
@@ -396,6 +419,7 @@ export class World {
     fog.setRGB(lerp(0.035, 0.62, day), lerp(0.05, 0.71, day), lerp(0.08, 0.68, day));
     fog.lerp(new THREE.Color(0.85, 0.55, 0.35), dusk * day * 0.45);
     this.scene.fog.far = lerp(170, 340, day);
+    if (this.biome === 'desert') { this.waterMat.uniforms.uTint.value.set(0.55, 1.35, 1.45); fog.lerp(new THREE.Color(0.86, 0.72, 0.55), 0.55 * day); this.scene.fog.far = lerp(190, 420, day); this.hemi.groundColor.setRGB(0.55, 0.42, 0.28); }
     this.renderer.toneMappingExposure = lerp(0.62, 0.5, day);
     this.sun.position.copy(focus).addScaledVector(lightDir, 180);
     this.sun.target.position.copy(focus);
@@ -404,6 +428,7 @@ export class World {
     wu.uSun.value.copy(lightDir); wu.uSunI.value = el > 0 ? day : 0.15; wu.uFog.value.copy(fog);
     wu.uFogFar.value = this.scene.fog.far; wu.uLight.value = lerp(0.25, 1, day);
     wu.uSky.value.setRGB(lerp(0.05, 0.55, day), lerp(0.07, 0.7, day), lerp(0.12, 0.85, day));
+    if (this.biome === 'desert') wu.uSky.value.multiplyScalar(0.62);
     if (this.grassMat) { const gu = this.grassMat.uniforms; gu.uLight.value = lerp(0.22, 1, day); gu.uFog.value.copy(fog); gu.uFogFar.value = this.scene.fog.far; }
   }
 
@@ -481,6 +506,7 @@ export class World {
 
   // ---------- trees ----------
   buildTrees() {
+    if (this.biome === 'desert') return buildDesertTrees(this);
     const r = rng(99), n = this.n3, S = 6.6;
     const pines = [], oaks = [], birches = [];
     for (let gz = 0; gz < SIZE / S; gz++) for (let gx = 0; gx < SIZE / S; gx++) {
@@ -505,7 +531,7 @@ export class World {
     const leaf = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, map: LT, bumpMap: LT, bumpScale: 3 }), { wind: 0.022, collapse: true });
     const g = treeGeos(this.n3, false), lo = treeGeos(this.n3, true);
     const lodR = [60, 95, 130][this.q];
-    const add = (k, mat, list) => this.streams.push(new Stream(this.scene, g[k], mat, list, R, { shadow: this.q > 0, lodGeo: lo[k], lodR }));
+    const add = (k, mat, list) => this.streams.push(new Stream(this.root, g[k], mat, list, R, { shadow: this.q > 0, lodGeo: lo[k], lodR }));
     const plain = (l) => l.map(t => ({ ...t, c: [1, 1, 1] }));
     add('pineTrunk', bark, plain(pines)); add('pineLeaf', leaf, pines);
     add('oakTrunk', bark, plain(oaks)); add('oakLeaf', leaf, oaks);
@@ -514,6 +540,7 @@ export class World {
 
   // ---------- rocks, bushes, ferns, logs, mushrooms, berry bushes ----------
   buildProps() {
+    if (this.biome === 'desert') return buildDesertProps(this);
     const r = rng(31), n = this.n3;
     const rocks = [], ferns = [], bushes = [], shrooms = [], logs = [], pebbles = [], twigs = [], leaves = [];
     for (let i = 0; i < 900; i++) {
@@ -547,10 +574,10 @@ export class World {
     const bushMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), { wind: 0.04, collapse: true });
     const plainMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, map: natureTex('bark'), bumpMap: natureTex('bark'), bumpScale: 2 }));
     const Rs = [100, 140, 180][this.q];
-    this.streams.push(new Stream(this.scene, g.rock, rockMat, rocks, [220, 300, 340][this.q]));
-    this.streams.push(new Stream(this.scene, g.fern, bushMat, ferns, Rs * 0.8, { shadow: false }));
-    this.streams.push(new Stream(this.scene, g.bush, bushMat, bushes, Rs, { shadow: this.q === 2 }));
-    this.streams.push(new Stream(this.scene, g.shroom, plainMat, shrooms, 70, { shadow: false }));
+    this.streams.push(new Stream(this.root, g.rock, rockMat, rocks, [220, 300, 340][this.q]));
+    this.streams.push(new Stream(this.root, g.fern, bushMat, ferns, Rs * 0.8, { shadow: false }));
+    this.streams.push(new Stream(this.root, g.bush, bushMat, bushes, Rs, { shadow: this.q === 2 }));
+    this.streams.push(new Stream(this.root, g.shroom, plainMat, shrooms, 70, { shadow: false }));
     const rc = rng(808);
     for (let i = 0; i < 26000; i++) {
       const x = (rc() * 2 - 1) * 470, z = (rc() * 2 - 1) * 470, h = this.heightAt(x, z);
@@ -562,10 +589,10 @@ export class World {
     }
     const clutterMat = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
     const CR = [35, 55, 75][this.q];
-    this.streams.push(new Stream(this.scene, g.pebble, clutterMat, pebbles, CR, { shadow: false }));
-    this.streams.push(new Stream(this.scene, g.twig, clutterMat, twigs, CR, { shadow: false }));
-    this.streams.push(new Stream(this.scene, g.leaf, clutterMat, leaves, CR * 0.8, { shadow: false }));
-    this.streams.push(new Stream(this.scene, g.log, plainMat, logs, Rs));
+    this.streams.push(new Stream(this.root, g.pebble, clutterMat, pebbles, CR, { shadow: false }));
+    this.streams.push(new Stream(this.root, g.twig, clutterMat, twigs, CR, { shadow: false }));
+    this.streams.push(new Stream(this.root, g.leaf, clutterMat, leaves, CR * 0.8, { shadow: false }));
+    this.streams.push(new Stream(this.root, g.log, plainMat, logs, Rs));
 
     // Berry bushes (food). red = safe, blue = safe, purple-black = poisonous
     const bb = [], berries = [];
@@ -587,11 +614,11 @@ export class World {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion();
     bb.forEach((b, i) => { m.compose(new THREE.Vector3(b.x, b.y - 0.1, b.z), q.setFromEuler(new THREE.Euler(0, i, 0)), new THREE.Vector3(b.s, b.s * 0.85, b.s)); bbMesh.setMatrixAt(i, m); bbMesh.setColorAt(i, new THREE.Color(0.75, 0.9, 0.7)); });
     bbMesh.castShadow = true; bbMesh.receiveShadow = true; bbMesh.customDepthMaterial = bushMat.userData.depth;
-    this.scene.add(bbMesh);
+    this.root.add(bbMesh);
     const berryMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.0 });
     this.berryMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), berryMat, berries.length);
     this.berryMats = berries.map((b, i) => { const mm = new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y, b.z), q.identity(), new THREE.Vector3(b.s, b.s, b.s)); this.berryMesh.setMatrixAt(i, mm); this.berryMesh.setColorAt(i, new THREE.Color(...b.c)); return mm; });
-    this.scene.add(this.berryMesh);
+    this.root.add(this.berryMesh);
   }
   setBerries(bush, on) {
     bush.has = on;
@@ -662,11 +689,12 @@ export class World {
     });
     this.grass = new THREE.Mesh(geo, this.grassMat);
     this.grass.frustumCulled = false;
-    this.scene.add(this.grass);
+    this.root.add(this.grass);
   }
 
   // ---------- cornucopia ----------
   buildCornucopia() {
+    if (this.biome === 'desert') return buildDesertCenter(this);
     const pts = [[0, 0, 0], [5, 0.1, 0.4], [10, 0.6, 1.2], [14.5, 1.8, 1.6], [17.5, 3.6, 1.2], [18.2, 5.6, 0.2], [17, 6.6, -0.8], [15.6, 6.0, -1.0]].map(p => new THREE.Vector3(...p));
     const curve = new THREE.CatmullRomCurve3(pts);
     const SEG = 90, RAD = 40, frames = curve.computeFrenetFrames(SEG, false);
@@ -691,7 +719,7 @@ export class World {
     const horn = new THREE.Mesh(geo, gold);
     horn.castShadow = horn.receiveShadow = true;
     horn.position.set(-6, this.heightAt(0, 0) - 0.4, 0);
-    this.scene.add(horn);
+    this.root.add(horn);
     this.horn = horn;
     // colliders along the narrow back of the horn
     for (let i = 0.3; i <= 0.75; i += 0.06) {
@@ -718,7 +746,7 @@ export class World {
     for (let i = 0; i < 24; i++) {
       const a = Math.PI + (i / 23 - 0.5) * (Math.PI * 2 / 3), x = mouthX + Math.cos(a) * 44, z = Math.sin(a) * 44, h = this.heightAt(x, z);
       const pl = new THREE.Mesh(plateGeo, plateMat); pl.position.set(x, h + 0.05, z); pl.receiveShadow = true; pl.castShadow = true;
-      this.scene.add(pl); this.plates.push({ x, z, y: h + 0.14, yaw: Math.atan2(mouthX - x, -z) });
+      this.root.add(pl); this.plates.push({ x, z, y: h + 0.14, yaw: Math.atan2(mouthX - x, -z) });
     }
     // crates & barrels around the horn (cover)
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x8a6239, roughness: 0.85 });
@@ -732,8 +760,8 @@ export class World {
       const h = this.heightAt(x, z), barrel = r() < 0.4;
       const m = new THREE.Mesh(barrel ? barrelGeo : crateGeo, barrel ? barrelMat : crateMat);
       m.position.set(x, h + (barrel ? 0.55 : 0.5), z); m.rotation.y = r() * 3; m.castShadow = m.receiveShadow = true;
-      this.scene.add(m); this.addCollider(x, z, barrel ? 0.5 : 0.75, h + 1.05, 'h');
-      if (!barrel && r() < 0.5) { const m2 = m.clone(); m2.position.y += 1.0; m2.rotation.y += 0.5; this.scene.add(m2); }
+      this.root.add(m); this.addCollider(x, z, barrel ? 0.5 : 0.75, h + 1.05, 'h');
+      if (!barrel && r() < 0.5) { const m2 = m.clone(); m2.position.y += 1.0; m2.rotation.y += 0.5; this.root.add(m2); }
     }
   }
 
@@ -782,7 +810,7 @@ export class World {
       const geo = flameGeo.clone(); const seeds = new Float32Array(n); const r = rng(3 + n);
       for (let i = 0; i < n; i++) seeds[i] = r();
       geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
-      const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.count = 0; this.scene.add(m); return m;
+      const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.count = 0; this.root.add(m); return m;
     };
     this.flames = mk(this.flameMat, count);
     this.smoke = mk(this.smokeMat, Math.floor(count / 4));
@@ -827,7 +855,7 @@ export class World {
       const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
       const gr = x.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
       this.motes = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xfff0b0, size: 0.035, map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }));
-      this.motes.frustumCulled = false; this.scene.add(this.motes);
+      this.motes.frustumCulled = false; this.root.add(this.motes);
     }
     const mp = this.motes.geometry.attributes.position, t = U.time.value;
     for (let i = 0; i < mp.count; i++) {
@@ -879,7 +907,7 @@ function treeGeos(n, lo) {
   return out;
 }
 
-function propGeos(n) {
+export function propGeos(n) {
   const out = {};
   const rock = displace(displace(new THREE.SphereGeometry(1, 24, 18), n, 0.26, 0.8), n, 0.05, 3.2);
   out.rock = colorize(rock, (c, x, y, z) => { const v = 0.75 + 0.2 * n.noise(x * 3, z * 3 + y * 2); c.copy(srgb(0.46, 0.45, 0.42)).multiplyScalar(v); if (y > 0.55) c.lerp(srgb(0.3, 0.42, 0.18), smoothstep(0.55, 0.95, y) * 0.6); });
@@ -962,7 +990,7 @@ function goldTextures() {
 
 // High-detail grayscale surface textures for nature (multiplied with vertex colours and used as bump maps)
 const NTEX = {};
-function natureTex(kind) {
+export function natureTex(kind) {
   if (NTEX[kind]) return NTEX[kind];
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), r = rng(kind.length * 977);
   if (kind === 'bark') {

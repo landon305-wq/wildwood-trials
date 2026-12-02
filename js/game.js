@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Humanoid, Mutt, Rabbit, Bird, surfaceTex } from './character.js';
 import { WEAPONS, CONSUMABLES, ARMOR, itemLabel, rollWeapon, ammoFor, rollSupply, packContents, buildWeaponMesh, buildItemMesh, buildParachute } from './weapons.js';
 import { U } from './world.js';
+import { deckPoint } from './desert.js';
 import { rng, clamp, lerp, angDiff } from './noise.js';
 import { Hud } from './hud.js';
 import { AmbientLife } from './life.js';
@@ -1272,6 +1273,8 @@ export class Game {
   }
   spawnItems(list) {
     const add = [];
+    // desert: anything that would fall into the oasis is set on the ship's deck instead
+    if (this.world.biome === 'desert') for (const o of list) if (this.world.waterDepth(o.p[0], o.p[1]) > 0.2 && Math.hypot(o.p[0], o.p[1]) < 40) o.p = deckPoint(this.rand);
     for (const { it, p } of list) {
       const id = 'i' + (this.itemSeq++);
       this.addItem(id, it, p[0], p[1]);

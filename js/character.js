@@ -260,7 +260,7 @@ export function faceParams(L, F) {
     noseL: r(0.86, 1.18), noseW: r(0.78, 1.32), noseH: r(0.75, 1.3),
     lipF: r(0.7, 1.4) + F * 0.12, mw: r(0.88, 1.12), my: r(-0.0025, 0.0025),
     chin: r(0.6, 1.4), cheek: r(0.4, 1.5), earS: r(0.86, 1.14),
-    neckW: r(1.2, 1.32) * (F < 0.5 ? 1.06 : 0.95),
+    neckW: r(0.98, 1.08) * (F < 0.5 ? 1.05 : 0.93),
   };
 }
 // adjustments a player made in Customize override the seeded values
@@ -304,7 +304,7 @@ function headGeometry(E) {
       const edge = Math.exp(-((y - jl) ** 2) / 0.00005) * sstep(0.03, 0.05, ax) * sstep(-0.03, 0.0, z);
       const angle = G2(y + 0.074, z - 0.0, 0.00025, 0.0008) * sstep(0.04, 0.06, ax);
       const under = sstep(jl, jl - 0.016, y) * sstep(-0.03, 0.0, z) * (1 - sstep(0.05, 0.08, z));
-      x += Math.sign(x) * (0.0035 * edge + 0.006 * angle) * E.jawDef - x * 0.14 * under * E.jawDef;
+      x += Math.sign(x) * (0.0035 * edge + 0.006 * angle) * E.jawDef - x * 0.07 * under * E.jawDef;
       ax = Math.abs(x); }
     const front = sstep(0.0, 0.06, z);
     let dz = -0.006 * Math.exp(-(x * x) / 0.003) * front;
@@ -322,7 +322,7 @@ function headGeometry(E) {
     dz += (0.0045 + 0.0015 * F) * E.lipF * G2(x, ym + 0.0625, 0.00038 * mw, 0.00005);                     // lower lip
     dz -= 0.003 * G2(ax - 0.025 * E.mw, ym + 0.0565, 0.00004, 0.00004);                                   // mouth corners
     dz -= 0.002 * G2(x, ym + 0.074, 0.0003, 0.00003);                                                     // under the lower lip
-    dz += (0.0085 - 0.002 * F) * E.chin * G2(x, y + 0.101 * E.len, 0.0006, 0.00025);                    // chin
+    dz += (0.011 - 0.002 * F) * E.chin * G2(x, y + 0.1 * E.len, 0.0006, 0.0003);                    // chin
     dz += 0.0055 * E.cheek * G2(ax - 0.052, y + 0.004, 0.0004, 0.00025);                                 // cheekbones
     dz -= 0.003 * (1 - F) * E.cheek * G2(ax - 0.05, y + 0.047, 0.0004, 0.0004);                          // cheek hollows
     z += dz * front;
@@ -350,7 +350,7 @@ function faceTexture(L, F, E) {
   for (const s of [-1, 1]) { blob(s * 0.052, -0.022, 62, 'rgba(190,70,60,0.16)'); blob(s * E.ex, -0.004, 34, 'rgba(70,35,45,0.2)'); blob(s * E.ex, 0.022, 40, 'rgba(50,30,25,0.16)'); blob(s * 0.012, 0.002, 18, 'rgba(60,40,40,0.12)'); }
   blob(0, -0.028, 30, 'rgba(200,80,70,0.16)'); blob(0, 0.06, 90, 'rgba(255,240,225,0.07)'); blob(0, -0.1, 50, 'rgba(160,80,70,0.08)');
   // stubble on some of the broad builds
-  if (F < 0.5 && R() < 0.55) for (let i = 0; i < 5200; i++) { const fx = (R() - 0.5) * 0.17, fy = -0.03 - R() * 0.1; if (Math.abs(fx) < 0.03 && fy > -0.078 && fy < -0.045) continue; if (Math.hypot(fx / 0.085, (fy + 0.05) / 0.08) > 1.1) continue; const [px, py] = P(fx, fy); x.fillStyle = rgba(hair.clone().multiplyScalar(0.7), 0.08 + R() * 0.1); x.fillRect(px, py, 1.2, 1.2); }
+  if (F < 0.5 && R() < 0.55) for (let i = 0; i < 5200; i++) { const fx = (R() - 0.5) * 0.17, fy = -0.03 - R() * 0.1; if (Math.abs(fx) < 0.03 && fy > -0.078 && fy < -0.045) continue; if (Math.hypot(fx / 0.085, (fy + 0.05) / 0.08) > 1.1) continue; const [px, py] = P(fx, fy); x.fillStyle = rgba(skin.clone().multiplyScalar(0.55).lerp(hair, 0.35), 0.08 + R() * 0.1); x.fillRect(px, py, 1.2, 1.2); }
   // freckles and moles
   if (R() < 0.4) for (let i = 0; i < 260; i++) { const fx = (R() - 0.5) * 0.15, fy = (R() - 0.6) * 0.07; const [px, py] = P(fx, fy); x.fillStyle = `rgba(110,60,35,${0.15 + R() * 0.3})`; x.beginPath(); x.arc(px, py, 0.8 + R() * 2.2, 0, 7); x.fill(); }
   for (let i = 0; i < 3; i++) { const [px, py] = P((R() - 0.5) * 0.16, (R() - 0.6) * 0.16); x.fillStyle = 'rgba(70,40,25,0.55)'; x.beginPath(); x.arc(px, py, 1.5 + R() * 1.5, 0, 7); x.fill(); }

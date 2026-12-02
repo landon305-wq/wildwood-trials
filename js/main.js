@@ -256,8 +256,23 @@ app.trainingDone = (score) => {
   const pct = Math.round((strengthOf(rating) - 1) * 100);
   setTimeout(() => { app.toMenu(); panel(`<h2>Training complete</h2><div class="code">${rating}</div><p class="muted" style="text-align:center">Points: ${score}${prev ? ` · previous score ${prev}` : ''}</p><p class="muted" style="text-align:center">Strength in the arena: <b>${pct >= 0 ? '+' : ''}${pct}% damage</b></p><div class="actions"><button class="btn ghost" id="tAgain">Train again</button><button class="btn" id="tDone">Done</button></div>`); $('tAgain').onclick = startTraining; $('tDone').onclick = closePanel; }, 1500);
 };
-function startGame(opts) {
+// rebuild the arena when the next match is on the other map
+async function ensureWorld(biome) {
+  if (!biome || app.world.biome === biome) return;
+  $('splash').classList.add('show'); $('enterBtn').classList.add('hidden'); $('loadBar').style.width = '0%';
+  const old = app.world;
+  const nw = await World.create(renderer, scene, Q, (msg, f) => { $('loadText').textContent = msg; $('loadBar').style.width = (f * 100).toFixed(0) + '%'; }, biome);
+  old.dispose(); app.world = nw; setWeaponEnv(nw.envTex); buildPreview();
+  $('splash').classList.remove('show');
+}
+const pickMap = () => Math.random() < 0.5 ? 'desert' : 'forest';
+app.ensureWorld = ensureWorld; // handy for debugging from the console
+async function startGame(opts) {
   closePanel();
+  if (opts.mode === 'training') opts.map = 'forest';
+  opts.map = opts.map || pickMap();
+  $('menu').classList.remove('show');
+  await ensureWorld(opts.map);
   $('menu').classList.remove('show');
   if (preview) preview.obj.visible = false;
   app.paused = false;
@@ -295,14 +310,14 @@ async function hostLobby() {
     $('lDiff').onclick = (e) => { const b = e.target.closest('[data-d]'); if (!b) return; app.settings.difficulty = b.dataset.d; saveSettings(); render(); };
     $('copyCode').onclick = () => { navigator.clipboard?.writeText(code).catch(() => { }); $('copyCode').textContent = 'Copied'; };
     $('lStart').onclick = () => {
-      const seed = Math.floor(Math.random() * 1e9);
+      const seed = Math.floor(Math.random() * 1e9), map = pickMap();
       const roster = makeRoster(players.map(p => ({ name: p.name, look: p.look, owner: p.peer, strength: p.strength })), seed);
       for (const p of players) if (p.peer !== 'host') {
         const mine = roster.find(r => r.owner === p.peer && !r.bot);
-        net.send(p.peer, { type: 'start', roster, seed, difficulty: app.settings.difficulty, myId: mine.id });
+        net.send(p.peer, { type: 'start', roster, seed, map, difficulty: app.settings.difficulty, myId: mine.id });
       }
       net.on('hello', (m, from) => net.send(from, { type: 'reject', reason: 'That match has already started.' }));
-      startGame({ mode: 'host', seed, roster, difficulty: app.settings.difficulty, myId: roster.find(r => r.owner === 'host' && !r.bot).id });
+      startGame({ mode: 'host', seed, map, roster, difficulty: app.settings.difficulty, myId: roster.find(r => r.owner === 'host' && !r.bot).id });
     };
   };
   const broadcastLobby = () => net.broadcast({ type: 'lobby', code, players: players.map(p => ({ name: p.name, host: p.peer === 'host' })) });
@@ -335,7 +350,7 @@ function joinLobby() {
         <p class="muted" style="font-size:13px">${24 - m.players.length} spots will be filled by bots.</p>`, () => { net.close(); app.net = null; });
     });
     net.on('reject', (m) => { net.close(); app.net = null; panel(`<h2>Can't join</h2><p class="err">${escAttr(m.reason)}</p>`); });
-    net.on('start', (m) => startGame({ mode: 'client', seed: m.seed, roster: m.roster, myId: m.myId, difficulty: m.difficulty }));
+    net.on('start', (m) => startGame({ mode: 'client', seed: m.seed, map: m.map || 'forest', roster: m.roster, myId: m.myId, difficulty: m.difficulty }));
     net.on('_hostLeft', () => { if (!app.game) { app.net = null; panel(`<h2>Lobby closed</h2><p class="muted">The host closed the lobby.</p>`); } });
     net.toHost({ type: 'hello', name: app.settings.name, look: app.settings.look, strength: myStrength() });
   };
