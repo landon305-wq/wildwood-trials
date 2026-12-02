@@ -113,6 +113,7 @@ export class Hud {
     for (const s of ['body', 'head']) { const A = me.armor[s]; if (A) html += `<span class="a">${ARMOR[A.t].name} ${Math.max(0, Math.round(A.dur / ARMOR[A.t].dur * 100))}%</span>`; }
     this.el.inj.innerHTML = html;
     // hotbar
+    const ws = document.getElementById('wstats'); if (ws) ws.innerHTML = weaponStats(me.wdef, me.weapon, me.strength || 1, me.inv.ammo);
     this.el.hotbar.innerHTML = me.inv.w.map((w, i) => {
       const d = WEAPONS[w.t]; let a = '';
       if (d.ammo) a = me.inv.ammo[d.ammo] + (d.kind === 'crossbow' ? (me.loaded ? '+1' : '') : '');
@@ -186,18 +187,38 @@ export class Hud {
     const g = this.g, me = g.me, el = this.el.inv;
     el.classList.toggle('hidden', !on); if (!on) return;
     const c = me.inv.c;
-    const weap = me.inv.w.map((w, i) => `<div class="inv-item" data-sel="${i}"><b>${i + 1}. ${WEAPONS[w.t].name}${w.t === 'tknife' ? ' ×' + w.n : ''}</b><small>${WEAPONS[w.t].desc || 'Bare hands'}</small>${i > 0 ? `<small><a href="#" data-drop="${i}" style="color:#ffb0a0">Drop</a></small>` : ''}</div>`).join('');
+    const weap = me.inv.w.map((w, i) => `<div class="inv-item" data-sel="${i}"><b>${i + 1}. ${WEAPONS[w.t].name}${w.t === 'tknife' ? ' ×' + w.n : ''}</b><small>${WEAPONS[w.t].desc || 'Bare hands'}</small><small class="wst">${weaponStats(WEAPONS[w.t], w, me.strength || 1, me.inv.ammo, true)}</small>${i > 0 ? `<small><a href="#" data-drop="${i}" style="color:#ffb0a0">Drop</a></small>` : ''}</div>`).join('');
     const cons = Object.entries(c).filter(([k, v]) => v > 0 && k !== 'iodine').map(([k, v]) => `<div class="inv-item" data-use="${k}"><b>${CONSUMABLES[k].name} ×${v}</b><small>${CONSUMABLES[k].desc}</small></div>`).join('');
     const can = me.inv.canteen >= 0 ? `<div class="inv-item" data-use="canteen"><b>Canteen ${me.inv.canteen}/3</b><small>Click to drink</small></div>` : '';
     const ammo = Object.entries(me.inv.ammo).filter(([, v]) => v > 0).map(([k, v]) => `${AMMO[k]}: <b>${v}</b>`).join(' · ')
       + ['body', 'head'].filter(s => me.armor[s]).map(s => ` · ${ARMOR[me.armor[s].t].name} ${Math.round(me.armor[s].dur / ARMOR[me.armor[s].t].dur * 100)}%`).join('');
-    el.innerHTML = `<h3>Backpack</h3><div class="inv-grid">${weap}</div><h3 style="margin-top:14px">Supplies</h3><div class="inv-grid">${cons}${can}${c.iodine ? `<div class="inv-item"><b>Iodine ×${c.iodine}</b><small>Purifies drinking water automatically</small></div>` : ''}</div>
+    el.innerHTML = `<button class="close" data-close aria-label="Close">×</button><h3>Backpack</h3><div class="inv-grid">${weap}</div><h3 style="margin-top:14px">Supplies</h3><div class="inv-grid">${cons}${can}${c.iodine ? `<div class="inv-item"><b>Iodine ×${c.iodine}</b><small>Purifies drinking water automatically</small></div>` : ''}</div>
       <p class="muted" style="margin:12px 0 0;font-size:13px">${ammo || 'No ammunition'} · Tab to close</p>`;
     el.onclick = (e) => {
+      if (e.target.closest('[data-close]')) { g.toggleInventory(); return; }
       const d = e.target.closest('[data-drop]'); if (d) { e.preventDefault(); g.dropWeapon(g.me, +d.dataset.drop); this.showInventory(true); return; }
       const s = e.target.closest('[data-sel]'); if (s) { me.inv.sel = +s.dataset.sel; this.showInventory(true); return; }
       const u = e.target.closest('[data-use]'); if (u) { g.useItem(g.me, u.dataset.use); this.showInventory(false); g.inventoryOpen = false; }
     };
   }
   destroy() { this.el.hud.classList.add('hidden'); this.el.inv.classList.add('hidden'); this.el.big.classList.add('hidden'); this.g.app.renderer.domElement.style.filter = ''; this.el.fx.style.opacity = 0; }
+}
+
+// damage (with your training strength), attack speed and range of a weapon
+export function weaponStats(d, w, strength = 1, ammo = {}, short = false) {
+  const dmg = (x) => Math.round(x * strength);
+  let parts;
+  if (d.kind === 'melee') {
+    parts = [`<b>${dmg(d.dmg)}</b> dmg`, `<b>${(1 / d.cd).toFixed(1)}</b> hits/s`, `<b>${d.reach}</b> m reach`];
+    if (d.throwable) parts.push(`throw <b>${dmg(d.throwDmg)}</b> dmg`);
+  } else if (d.kind === 'bow' || d.kind === 'crossbow' || d.kind === 'blow') {
+    const range = Math.min(160, Math.round(d.speed * d.speed / 9.8 * 0.55));
+    parts = [`<b>${dmg(d.dmg)}</b> dmg`, d.kind === 'bow' ? `<b>${d.draw}</b> s draw` : d.kind === 'crossbow' ? `<b>${d.reload}</b> s reload` : `<b>${(1 / d.cd).toFixed(1)}</b> shots/s`, `~<b>${range}</b> m range`];
+    if (d.poison) parts.push(`+poison`);
+    if (d.ammo && !short) parts.push(`${ammo[d.ammo] || 0} ${d.ammo}s`);
+  } else {
+    const range = Math.round(d.speed * d.speed / 9.8 * 0.55);
+    parts = [`<b>${dmg(d.dmg)}</b> dmg`, `<b>${(1 / d.cd).toFixed(1)}</b> throws/s`, `~<b>${range}</b> m range`];
+  }
+  return (short ? '' : `<span class="wn">${d.name}</span>`) + parts.join(' · ');
 }

@@ -67,10 +67,32 @@ export function surfaceTex(kind) {
   t.repeat.set(...({ cloth: [6, 6], skin: [3, 3], hair: [5, 1], leather: [3, 3], fur: [6, 3] }[kind]));
   return (TEX[kind] = t);
 }
+// Character materials follow common real-time character-art practice:
+//  - cloth & fur: soft "sheen" for velvety fabric/fur response
+//  - skin: warm light bleed approximating subsurface scattering, slight sheen
+//  - hair: anisotropic highlights; leather: light clearcoat
+//  - all: a fresnel rim light so silhouettes read against the background (TF2-style)
 function texturedMat(kind, extra = {}) {
   const t = surfaceTex(kind);
-  const base = { cloth: { roughness: 0.92, bumpScale: 1.6 }, skin: { roughness: 0.55, bumpScale: 0.5 }, hair: { roughness: 0.5, bumpScale: 2.2 }, leather: { roughness: 0.48, bumpScale: 1.2, metalness: 0.05 }, fur: { roughness: 0.95, bumpScale: 2.4 } }[kind];
-  return new THREE.MeshStandardMaterial({ vertexColors: true, map: t, bumpMap: t, ...base, ...extra });
+  const base = {
+    cloth: { roughness: 0.9, bumpScale: 1.6, sheen: 0.8, sheenRoughness: 0.65, sheenColor: new THREE.Color(0xd8d8d8) },
+    skin: { roughness: 0.5, bumpScale: 0.5, sheen: 0.25, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffb69a), specularIntensity: 0.6 },
+    hair: { roughness: 0.42, bumpScale: 2.2, anisotropy: 0.75, sheen: 0.35, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xcfc0a0) },
+    leather: { roughness: 0.45, bumpScale: 1.2, clearcoat: 0.35, clearcoatRoughness: 0.45 },
+    fur: { roughness: 0.92, bumpScale: 2.4, sheen: 0.9, sheenRoughness: 0.75, sheenColor: new THREE.Color(0xb8a890) },
+  }[kind];
+  return addRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, map: t, bumpMap: t, ...base, ...extra }), kind === 'skin');
+}
+function addRim(m, skin) {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
+      float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+      outgoingLight += diffuseColor.rgb * fr * 0.32 + vec3(0.05, 0.06, 0.08) * fr;
+      ${skin ? 'outgoingLight += diffuseColor.rgb * vec3(0.30, 0.07, 0.035) * (0.25 + 0.6 * fr);' : ''}
+    }
+    #include <opaque_fragment>`);
+  };
+  return m;
 }
 
 // opts.mats: {name: material}, opts.cat(color) -> name. Parts are sorted and grouped by material (one draw call each).
@@ -83,7 +105,11 @@ function buildSkinned(boneDefs, parts, opts = {}) {
     geo.applyMatrix4(m);
     const n = geo.attributes.position.count, c = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     col.set(color);
-    for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; si[i * 4] = index[bone]; sw[i * 4] = 1; }
+    geo.computeBoundingBox(); const y0 = geo.boundingBox.min.y, yh = Math.max(1e-3, geo.boundingBox.max.y - y0), py = geo.attributes.position;
+    for (let i = 0; i < n; i++) {
+      const k = (py.getY(i) - y0) / yh, ao = 0.78 + 0.22 * Math.min(1, k * 1.6);
+      c[i * 3] = col.r * ao; c[i * 3 + 1] = col.g * ao; c[i * 3 + 2] = col.b * ao; si[i * 4] = index[bone]; sw[i * 4] = 1;
+    }
     geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
     geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
@@ -164,21 +190,26 @@ export class Humanoid {
       parts.push([Cy(0.05, 0.05, 0.05, 12), 'el' + s, '#3a2a1c', [x, 0.99, 0]]);
       parts.push([S(0.05, 12, 10), 'ha' + s, L.skin, [x, 0.905, 0.005], null, [0.75, 1.15, 0.6]]);
       parts.push([C(0.014, 0.03, 6), 'ha' + s, L.skin, [x + (x > 0 ? -0.03 : 0.03), 0.92, 0.03], [0.5, 0, 0]]);
+      for (let f = 0; f < 4; f++) parts.push([C(0.0105, 0.04, 5), 'ha' + s, L.skin, [x + (x > 0 ? 0.004 : -0.004), 0.852, -0.018 + f * 0.014]]);
       if (L.sleeves) parts.push([new THREE.TorusGeometry(0.048, 0.01, 6, 16), 'el' + s, shirtDark, [x, 1.0, 0], [PI / 2, 0, 0]]);
     }
     // legs
+    parts.push([C(0.012, 0.5, 6), 'chest', '#3a2a1c', [0, 1.3, 0.128], [0.12, 0, 0.72], [1, 1, 0.6]]);
+    parts.push([S(0.055, 10, 8), 'hips', '#3a2a1c', [-0.14, 0.97, 0.1], null, [1, 0.85, 0.55]]);
+    parts.push([new THREE.TorusGeometry(0.15, 0.016, 6, 24), 'spine', shirtDark, [0, 1.075, 0], [PI / 2, 0, 0], [1.08, 0.82, 1]]);
     for (const [s, x] of [['L', 0.1], ['R', -0.1]]) {
       parts.push([C(0.078, 0.28), 'th' + s, L.pants, [x, 0.72, 0]]);
       parts.push([S(0.068, 12, 10), 'kn' + s, L.pants, [x, 0.5, 0]]);
       parts.push([C(0.062, 0.26), 'kn' + s, L.pants, [x, 0.3, 0]]);
       parts.push([Cy(0.07, 0.066, 0.16, 14), 'kn' + s, L.boot, [x, 0.16, 0]]);
       parts.push([C(0.062, 0.14), 'ft' + s, L.boot, [x, 0.065, 0.045], [PI / 2, 0, 0], [1, 1, 0.8]]);
+      parts.push([S(0.02, 8, 6), 'ft' + s, '#3a2a1c', [x, 0.11, 0.1]]);
       parts.push([C(0.066, 0.15), 'ft' + s, sole, [x, 0.028, 0.045], [PI / 2, 0, 0], [1.05, 1, 0.4]]);
       parts.push([new THREE.TorusGeometry(0.069, 0.01, 6, 16), 'kn' + s, sole, [x, 0.235, 0], [PI / 2, 0, 0]]);
     }
     const catOf = {}; for (const c of [L.skin, skinDark, lip]) catOf[c] = 'skin'; catOf[L.hair] = 'hair';
     for (const c of [L.boot, L.belt, '#3a2a1c', '#a88a3c', sole]) catOf[c] = 'leather'; for (const c of [L.eye, '#efeae0']) catOf[c] = 'eye';
-    const mats = { cloth: texturedMat('cloth'), skin: texturedMat('skin'), hair: texturedMat('hair'), leather: texturedMat('leather'), eye: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12 }) };
+    const mats = { cloth: texturedMat('cloth'), skin: texturedMat('skin'), hair: texturedMat('hair'), leather: texturedMat('leather'), eye: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 }) };
     const { mesh, bones, mat } = buildSkinned(BONES, parts, { mats, cat: (c) => catOf[c] || 'cloth' });
     this.mesh = mesh; this.b = bones; this.mats = mat;
     this.obj = new THREE.Group(); this.obj.add(mesh);
@@ -468,11 +499,15 @@ export class Mutt {
       [new THREE.ConeGeometry(0.06, 0.16, 8), 'head', fur, [0.09, 1.2, 0.7], [-0.2, 0, -0.25]],
       [new THREE.ConeGeometry(0.06, 0.16, 8), 'head', fur, [-0.09, 1.2, 0.7], [-0.2, 0, 0.25]],
       [C(0.05, 0.42), 'tail', fur, [0, 0.82, -0.78], [-1.0, 0, 0]],
+      [S(0.24, 14, 10), 'neck', fur2, [0, 0.95, 0.48], null, [1.2, 1.0, 0.8]],
+      [new THREE.ConeGeometry(0.012, 0.05, 5), 'head', '#e8e0cc', [0.035, 0.95, 0.98], [PI, 0, 0]], [new THREE.ConeGeometry(0.012, 0.05, 5), 'head', '#e8e0cc', [-0.035, 0.95, 0.98], [PI, 0, 0]],
+      [S(0.04, 8, 6), 'tail', fur2, [0, 0.62, -0.98]],
     ];
     for (const [n, x, z] of [['fl', 0.17, 0.36], ['fr', -0.17, 0.36], ['bl', 0.17, -0.38], ['br', -0.17, -0.38]]) {
       parts.push([C(0.075, 0.22), n, fur, [x, 0.55, z]]);
       parts.push([C(0.05, 0.26), n + 'k', fur2, [x, 0.22, z]]);
       parts.push([S(0.06, 10, 8), n + 'k', '#1a1512', [x, 0.05, z + 0.04], null, [1, 0.6, 1.4]]);
+      for (const cx of [-0.025, 0, 0.025]) parts.push([new THREE.ConeGeometry(0.008, 0.035, 4), n + 'k', '#d8d0c0', [x + cx, 0.03, z + 0.12], [PI / 2, 0, 0]]);
     }
     const { mesh, bones, mat } = buildSkinned(MUTT_BONES, parts, { mat: texturedMat('fur') });
     this.mesh = mesh; this.b = bones; this.mats = [mat];

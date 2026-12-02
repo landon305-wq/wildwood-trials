@@ -130,6 +130,12 @@ input[type=range]{accent-color:var(--gold);width:180px}
 #injuries{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 #injuries span{font-size:11px;padding:2px 7px;border-radius:999px;background:rgba(216,67,58,.25);border:1px solid rgba(216,67,58,.6);color:#ffc0b8}
 #injuries span.p{background:rgba(120,200,80,.2);border-color:rgba(120,200,80,.6);color:#d4ffc0}
+#wstats{position:absolute;bottom:86px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:4px 14px;font-size:12px;color:var(--muted);white-space:nowrap}
+#wstats b{color:var(--text)}
+#wstats .wn{color:var(--gold);font-weight:600;margin-right:8px}
+.inv-item .wst{color:#d8c89a}
+#inventory{position:absolute}
+#inventory .close{position:absolute;right:10px;top:6px}
 #hotbar{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
 .slot{width:92px;height:62px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.12);border-radius:10px;display:flex;flex-direction:column;justify-content:space-between;padding:5px 7px;position:relative}
 .slot.sel{border-color:var(--gold);background:rgba(60,48,20,.55);box-shadow:0 0 0 1px var(--gold) inset}

@@ -113,7 +113,11 @@ export class Game {
     const cv = this.app.renderer.domElement;
     this.onKeyDown = (e) => {
       if (this.chatOpen) { if (e.code === 'Enter') this.sendChat(); if (e.code === 'Escape') this.closeChat(); return; }
+      // the backpack and the big map can always be closed with Esc, Tab or I / M
+      if (this.inventoryOpen && ['Escape', 'Tab', 'KeyI'].includes(e.code)) { e.preventDefault(); this.toggleInventory(); return; }
+      if (this.mapOpen && ['Escape', 'KeyM'].includes(e.code)) { this.mapOpen = false; this.hud.toggleBig(false); return; }
       if (this.app.paused) return;
+      if (e.code === 'KeyI') { this.toggleInventory(); return; }
       if (e.code === 'Tab') { e.preventDefault(); this.toggleInventory(); return; }
       if (e.code === 'KeyM') { this.mapOpen = !this.mapOpen; this.hud.toggleBig(this.mapOpen); return; }
       if (e.code === 'Enter' && this.net?.peer) { this.openChat(); e.preventDefault(); return; }
@@ -990,8 +994,9 @@ export class Game {
   // the lonely forest: an occasional sound when nobody is near
   updateAlone(dt) {
     if (!this.me.alive || this.phase !== 'play') return;
-    this.aloneT -= dt;
-    if (this.aloneT <= 0) { this.aloneT = 45 + Math.random() * 45; if (this.nearestTribute(this.me).d > 80) this.audio.play('alone'); }
+    // once per second, while you're more than 75 m from every other tribute: a 1-in-100 chance of an eerie cue
+    this.aloneAcc = (this.aloneAcc || 0) + dt; this.aloneGap = (this.aloneGap || 0) - dt;
+    while (this.aloneAcc >= 1) { this.aloneAcc -= 1; if (this.aloneGap <= 0 && this.nearestTribute(this.me).d > 75 && Math.random() < 0.01) { this.aloneGap = 6; this.audio.play('alone'); } }
   }
 
   // ---------------- training center ----------------
