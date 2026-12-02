@@ -14,6 +14,7 @@ const PLATE_R = 52, LADDERS = [-6, 0, 6];
 const srgb = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
 
 // ---------- local frames ----------
+export function nearShip(x, z, m = 4) { const [lx, lz] = shipLocal(x, z); return Math.abs(lx) < SHIP.L / 2 + m && Math.abs(lz) < hullHW(lx) + m; }
 export function shipLocal(x, z) { const dx = x - SHIP.x, dz = z - SHIP.z, c = Math.cos(SHIP.yaw), s = Math.sin(SHIP.yaw); return [dx * c + dz * s, -dx * s + dz * c]; }
 function shipWorld(lx, lz) { const c = Math.cos(SHIP.yaw), s = Math.sin(SHIP.yaw); return [SHIP.x + lx * c - lz * s, SHIP.z + lx * s + lz * c]; }
 export function hullHW(lx) { const t = clamp(lx / (SHIP.L / 2), -1, 1); return SHIP.B / 2 * (t > 0 ? Math.pow(Math.max(0, 1 - Math.pow(t, 1.7)), 0.55) : 1 - 0.42 * Math.pow(-t, 3)); }
@@ -25,7 +26,7 @@ const rectD = (x, z, hx, hz) => Math.max(Math.abs(x) - hx, Math.abs(z) - hz);
 const TIERS = [[24, 16, 7.4], [20, 12, 8.3], [16, 9, 9.2]];
 
 // ---------- heights ----------
-export function desertHeight(w, x, z) {
+export function desertHeight(w, x, z, withShip = true) {
   const n = w.n1, n2 = w.n2, d = Math.hypot(x, z);
   let h = 3 + n.fbm(x * 0.0025, z * 0.0025, 4) * 5;
   // long dunes: gentle windward slope, steep slip face
@@ -55,7 +56,7 @@ export function desertHeight(w, x, z) {
     const dl = Math.hypot(x - lx, z - lz) + n.noise(x * 0.03, z * 0.03) * 5, k = 1 - smoothstep(lr * 0.55, lr * 1.05, dl);
     if (k > 0) h = lerp(h, -3.2 - 5.0 * (1 - smoothstep(0, lr * 0.62, dl)), k);
   }
-  if (onDeck(x, z)) h = SHIP.deck; // walkable deck of the ship
+  if (withShip && onDeck(x, z)) h = SHIP.deck; // walkable deck of the ship (physics only — the ground is not drawn there)
   return h;
 }
 

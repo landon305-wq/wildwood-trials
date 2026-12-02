@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { rng, Simplex2, clamp, smoothstep, lerp } from './noise.js';
-import { D_LAKES, desertHeight, desertColor, buildDesertTrees, buildDesertProps, buildDesertCenter } from './desert.js';
+import { D_LAKES, nearShip, desertHeight, desertColor, buildDesertTrees, buildDesertProps, buildDesertCenter } from './desert.js';
 
 export const SIZE = 1000, HALF = 500, N = 384, CELL = SIZE / N, PLAY = 470;
 export const LAKES = [[-190, 120, 62], [-70, -270, 48], [150, -160, 36], [-330, -120, 40], [60, 300, 44]];
@@ -196,7 +196,9 @@ export class World {
   }
   buildHeights() {
     const S = N + 1; this.H = new Float32Array(S * S);
+    this.RH = null; // optional heights used only for drawing (the ground under the ship is not drawn up to the deck)
     for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) this.H[j * S + i] = this.rawHeight(-HALF + i * CELL, -HALF + j * CELL);
+    if (this.biome === 'desert') { this.RH = new Float32Array(this.H); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = -HALF + i * CELL, z = -HALF + j * CELL; if (nearShip(x, z)) this.RH[j * S + i] = desertHeight(this, x, z, false); } }
   }
   heightAt(x, z) {
     const fx = clamp((x + HALF) / CELL, 0, N - 0.001), fz = clamp((z + HALF) / CELL, 0, N - 0.001);
@@ -222,7 +224,7 @@ export class World {
     };
     for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
       const k = j * S + i, x = -HALF + i * CELL, z = -HALF + j * CELL, h = this.H[k];
-      pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z; uv[k * 2] = i / N; uv[k * 2 + 1] = j / N;
+      pos[k * 3] = x; pos[k * 3 + 1] = this.RH ? this.RH[k] : h; pos[k * 3 + 2] = z; uv[k * 2] = i / N; uv[k * 2 + 1] = j / N;
       this.normalAt(x, z, nrm);
       if (this.biome === 'desert') { this.G[k] = desertColor(this, x, z, h, nrm, c); col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b; continue; }
       const v = this.n3.fbm(x * 0.02, z * 0.02, 3), fd = this.forestDensity(x, z), d = Math.hypot(x, z);
@@ -251,7 +253,7 @@ export class World {
 
     // Height + grass-density texture for grass/water shaders
     const hd = new Uint16Array(S * S * 2);
-    for (let k = 0; k < S * S; k++) { hd[k * 2] = THREE.DataUtils.toHalfFloat(this.H[k]); hd[k * 2 + 1] = THREE.DataUtils.toHalfFloat(this.G[k]); }
+    for (let k = 0; k < S * S; k++) { hd[k * 2] = THREE.DataUtils.toHalfFloat(this.RH ? this.RH[k] : this.H[k]); hd[k * 2 + 1] = THREE.DataUtils.toHalfFloat(this.G[k]); }
     this.hTex = new THREE.DataTexture(hd, S, S, THREE.RGFormat, THREE.HalfFloatType);
     this.hTex.minFilter = this.hTex.magFilter = THREE.LinearFilter; this.hTex.needsUpdate = true;
 

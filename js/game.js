@@ -383,7 +383,12 @@ export class Game {
     t.pos.addScaledVector(t.vel, dt);
     W.collide(t.pos, 0.35);
     const gy = W.heightAt(t.pos.x, t.pos.z);
-    if (!t.swim) {
+    t.onLadder = false;
+    if (!t.swim && gy - t.pos.y > 0.6) {
+      // climbing a ladder up out of the water (onto the ship's deck): hand over hand, not a teleport
+      t.onLadder = true; t.pos.y = Math.min(gy, t.pos.y + 2.2 * dt); t.vel.x *= 0.15; t.vel.z *= 0.15; t.vel.y = 0;
+      if (t.pos.y >= gy - 0.01) { t.pos.y = gy; t.grounded = true; t.onLadder = false; }
+    } else if (!t.swim) {
       if (t.pos.y <= gy || (t.grounded && t.vel.y <= 0 && t.pos.y - gy < 0.35)) {
         if (!t.grounded && t.vel.y < -13) this.fallDamage(t, -t.vel.y);
         if (!t.grounded && t.vel.y < -6.5) t.landT = 0.35;
@@ -1502,7 +1507,7 @@ export class Game {
     if (sim) m.setArmor(t.armor.body?.t || '', !!t.armor.head); else m.setArmor(R.armor || '', !!R.helmet);
     m.obj.position.copy(t.pos); m.obj.rotation.y = t.yaw;
     m.blob.visible = t.alive && !t.swim; m.blob.position.y = this.world.heightAt(t.pos.x, t.pos.z) - t.pos.y + 0.03;
-    const climbing = sim ? !!(t.climb && !t.climb.perched) : !!(R.flags & 512), perched = sim ? t.perched : !!(R.flags & 1024);
+    const climbing = sim ? !!((t.climb && !t.climb.perched) || t.onLadder) : !!(R.flags & 512), perched = sim ? t.perched : !!(R.flags & 1024);
     const sp = climbing || perched ? 0 : Math.hypot(t.vel.x, t.vel.z);
     const a = sim ? t.action : (R.anim ? { anim: R.anim, t: R.at } : null);
     m.update(dt, {
@@ -1520,6 +1525,8 @@ export class Game {
   }
   separate() {
     const L = this.tributes;
+    // safety net: a tribute whose position ever becomes invalid goes back to its last good spot
+    for (const t of L) { const p = t.pos; if (Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) (t.lastGood || (t.lastGood = new THREE.Vector3())).copy(p); else { p.copy(t.lastGood || new THREE.Vector3(0, this.world.heightAt(0, 50), 50)); t.vel.set(0, 0, 0); } }
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
       const a = L[i], b = L[j]; if (!a.alive || !b.alive || a.climb || b.climb) continue;
       const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d2 = dx * dx + dz * dz;
@@ -2150,7 +2157,7 @@ export class Game {
     const a = t.action;
     let f = 0; if (t.crouch) f |= 1; if (t.block) f |= 2; if (t.swim) f |= 4; if (t.alive) f |= 8; if (t.grounded) f |= 16; if (t.aiming) f |= 32; if (t.channel) f |= 64;
     const wd = t.wdef; if (wd.ammo && t.inv.ammo[wd.ammo] > 0) f |= 128;
-    if (t.sleeping) f |= 256; if (t.climb && !t.climb.perched) f |= 512; if (t.perched) f |= 1024;
+    if (t.sleeping) f |= 256; if ((t.climb && !t.climb.perched) || t.onLadder) f |= 512; if (t.perched) f |= 1024;
     if (t.knockT > 0) f |= 2048; if (t.charge > 0.3) f |= 4096; if (t.throwAimT > 0.1) f |= 8192; if (t.flinchT > 0) f |= 16384; if (t.rollT > 0) f |= 32768; if (t.dive) f |= 65536; if (t.camo > 0) f |= 131072; if (t.emote) f |= 262144;
     return [t.id, r2(t.pos.x), r2(t.pos.y), r2(t.pos.z), r3(t.yaw), r3(t.pitch), f, a ? ANIMS.indexOf(a.anim) + 1 : 0, a ? r3(a.t) : 0, a ? r3(a.dur) : 0, t.weapon.t, Math.round(t.hp), t.kills, r3(t.draw), t.armor.body?.t || 0, t.armor.head ? 1 : 0];
   }
