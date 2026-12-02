@@ -10,7 +10,7 @@ export const LAKES = [[-190, 120, 62], [-70, -270, 48], [150, -160, 36], [-330, 
 export const riverX = (z) => 250 + Math.sin(z * 0.007) * 55 + Math.sin(z * 0.019 + 1) * 18;
 
 // Shared uniforms (time + fire-zone radius) used by many materials
-export const U = { time: { value: 0 }, zone: { value: 9999 }, fadeC: { value: new THREE.Vector3() }, fadeR: { value: 0 } };
+export const U = { day: { value: 1 }, time: { value: 0 }, zone: { value: 9999 }, fadeC: { value: new THREE.Vector3() }, fadeR: { value: 0 } };
 
 const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 const srgb = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
@@ -161,11 +161,11 @@ export class World {
     h += m * (55 + n.fbm(x * 0.01, z * 0.01, 3) * 30);
     const dr = Math.abs(x - riverX(z));
     const rv = (1 - smoothstep(7, 26, dr)) * (1 - m);
-    h = lerp(h, -2.6, rv);
+    h = lerp(h, -2.6 - 2.6 * (1 - smoothstep(3, 17, dr)), rv);
     for (const [lx, lz, lr] of LAKES) {
       const dl = Math.hypot(x - lx, z - lz) + n.noise(x * 0.03, z * 0.03) * 6;
       const k = 1 - smoothstep(lr * 0.55, lr * 1.05, dl);
-      if (k > 0) h = lerp(h, -3.2, k);
+      if (k > 0) h = lerp(h, -3.2 - 5.0 * (1 - smoothstep(0, lr * 0.62, dl)), k);
     }
     return h;
   }
@@ -237,9 +237,9 @@ export class World {
     const bumpTex = this.detailTex.clone(); bumpTex.repeat.set(150, 150); bumpTex.needsUpdate = true;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, bumpMap: bumpTex, bumpScale: 3.5 });
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = U.time; sh.uniforms.uZone = U.zone; sh.uniforms.uDetail = { value: this.detailTex };
+      sh.uniforms.uTime = U.time; sh.uniforms.uZone = U.zone; sh.uniforms.uDetail = { value: this.detailTex }; sh.uniforms.uDay = U.day;
       sh.vertexShader = 'varying vec3 vWP;\nvarying vec3 vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
-      sh.fragmentShader = 'uniform float uTime;\nuniform float uZone;\nuniform sampler2D uDetail;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + sh.fragmentShader
+      sh.fragmentShader = 'uniform float uTime;\nuniform float uZone;\nuniform float uDay;\nuniform sampler2D uDetail;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + sh.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
           float dt1 = texture2D(uDetail, vWP.xz * 0.11).r, dt2 = texture2D(uDetail, vWP.xz * 0.013).g;
           diffuseColor.rgb *= 0.78 + 0.32 * dt1 + 0.18 * (dt2 - 0.5);
@@ -252,10 +252,24 @@ export class World {
           vec3 rockCol = mix(vec3(0.33, 0.31, 0.29), vec3(0.55, 0.53, 0.49), strata) * (0.8 + 0.3 * sin(vWP.y * 2.6 + strata * 5.0) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, smoothstep(0.22, 0.42, slope));
           float burnt = smoothstep(uZone, uZone + 6.0, length(vWP.xz));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.045, 0.04) * (0.7 + dt1 * 0.6), burnt * 0.95);`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.045, 0.04) * (0.7 + dt1 * 0.6), burnt * 0.95);
+          float wdp = clamp(-vWP.y, 0.0, 10.0);
+          if (wdp > 0.02) {
+            vec3 bedC = mix(vec3(0.46, 0.41, 0.3), vec3(0.24, 0.26, 0.19), smoothstep(0.4, 3.5, wdp + (g1 - 0.5) * 1.5)) * (0.72 + 0.5 * dt1);
+            diffuseColor.rgb = mix(diffuseColor.rgb, bedC, smoothstep(0.02, 0.5, wdp));
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.5, 0.78, 0.8), smoothstep(0.3, 7.0, wdp));
+          }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           float emb = smoothstep(uZone + 2.0, uZone + 10.0, length(vWP.xz)) * smoothstep(0.62, 0.9, texture2D(uDetail, vWP.xz * 0.21 + vec2(uTime*0.01)).r);
-          totalEmissiveRadiance += vec3(1.0, 0.28, 0.04) * emb * (0.6 + 0.4 * sin(uTime * 3.0 + vWP.x));`);
+          totalEmissiveRadiance += vec3(1.0, 0.28, 0.04) * emb * (0.6 + 0.4 * sin(uTime * 3.0 + vWP.x));
+          if (vWP.y < -0.15) {
+            vec2 cq = vWP.xz * 0.85;
+            float ca = sin(cq.x + sin(cq.y * 1.3 + uTime * 0.9) * 1.3 + uTime * 0.6) + sin(cq.y * 1.1 + sin(cq.x * 1.2 - uTime * 0.7) * 1.3 - uTime * 0.5);
+            float cb = sin((cq.x + cq.y) * 0.8 + sin(cq.x * 0.7 + uTime) * 1.1 - uTime * 0.4);
+            float caus = pow(1.0 - clamp(abs(ca) * 0.5, 0.0, 1.0), 6.0) + pow(1.0 - clamp(abs(cb), 0.0, 1.0), 8.0) * 0.5;
+            float wd2 = -vWP.y;
+            totalEmissiveRadiance += vec3(0.55, 0.85, 0.8) * caus * 0.32 * uDay * exp(-wd2 * 0.22) * smoothstep(0.15, 0.7, wd2);
+          }`);
     };
     this.terrain = new THREE.Mesh(geo, mat);
     this.terrain.receiveShadow = true;
@@ -282,7 +296,7 @@ export class World {
   buildWater() {
     const geo = new THREE.PlaneGeometry(SIZE, SIZE, 1, 1); geo.rotateX(-Math.PI / 2);
     this.waterMat = new THREE.ShaderMaterial({
-      transparent: true,
+      transparent: true, side: THREE.DoubleSide,
       uniforms: {
         uTime: U.time, uH: { value: this.hTex }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunI: { value: 1 },
         uSky: { value: new THREE.Color(0.6, 0.75, 0.85) }, uFog: { value: new THREE.Color() }, uFogNear: { value: 30 }, uFogFar: { value: 340 }, uLight: { value: 1 },
@@ -294,12 +308,22 @@ export class World {
         void main(){
           vec2 uv = (vWP.xz + ${HALF.toFixed(1)}) / ${SIZE.toFixed(1)} * ${(N / (N + 1)).toFixed(6)} + ${(0.5 / (N + 1)).toFixed(6)};
           float h = texture2D(uH, uv).r;
-          float depth = clamp(-h / 3.0, 0.0, 1.0);
+          float depth = clamp(-h / 5.0, 0.0, 1.0);
           vec2 p = vWP.xz;
           float dx = cos(p.x*0.35 + uTime*1.2)*0.35*cos(p.y*0.3 - uTime*0.9) + cos((p.x+p.y)*0.6 + uTime*1.7)*0.3 + cos(p.x*1.3 - uTime*2.0)*0.12;
           float dz = -sin(p.x*0.35 + uTime*1.2)*sin(p.y*0.3 - uTime*0.9)*0.3 + cos((p.x+p.y)*0.6 + uTime*1.7)*0.3 + cos(p.y*1.1 + uTime*1.6)*0.12;
           vec3 N = normalize(vec3(-dx*0.12, 1.0, -dz*0.12));
           vec3 V = normalize(cameraPosition - vWP);
+          if (!gl_FrontFacing) {
+            float win = smoothstep(0.7, 0.96, abs(V.y));
+            vec3 uc = mix(vec3(0.04, 0.2, 0.22) * uLight, uSky * 1.3 + vec3(0.12, 0.16, 0.14) * uLight, win);
+            uc += vec3(0.85, 1.0, 0.95) * pow(abs(dx * 0.6 + dz * 0.4), 3.0) * 0.35 * uLight * (0.3 + win);
+            uc = mix(uc, uFog, smoothstep(uFogNear, uFogFar, vDepth));
+            gl_FragColor = vec4(uc * 1.5, 0.95);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
           float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
           vec3 col = mix(vec3(0.16, 0.36, 0.3), vec3(0.03, 0.12, 0.15), depth) * uLight;
           col = mix(col, uSky, fres * 0.65);
@@ -358,7 +382,7 @@ export class World {
     const el = Math.sin(a), az = Math.cos(a);
     this.sunDir.set(az * 0.8, el, 0.45).normalize();
     const day = smoothstep(-0.08, 0.2, el), dusk = smoothstep(0.35, 0.0, Math.abs(el)) * 0.9;
-    this.dayFactor = day;
+    this.dayFactor = day; U.day.value = day;
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
     this.stars.material.opacity = smoothstep(0.1, -0.15, el) * 0.9;
     // sun or moon

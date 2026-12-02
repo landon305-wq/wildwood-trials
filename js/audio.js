@@ -11,7 +11,8 @@ export class AudioEngine {
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
     this.master.connect(comp); comp.connect(ctx.destination);
     this.music = ctx.createGain(); this.music.gain.value = this.musicVol * 0.5; this.music.connect(this.master);
-    this.sfx = ctx.createGain(); this.sfx.gain.value = this.sfxVol; this.sfx.connect(this.master);
+    this.sfx = ctx.createGain(); this.sfx.gain.value = this.sfxVol;
+    this.uw = ctx.createBiquadFilter(); this.uw.type = 'lowpass'; this.uw.frequency.value = 22000; this.uw.Q.value = 0.7; this.sfx.connect(this.uw); this.uw.connect(this.master);
     this.amb = ctx.createGain(); this.amb.gain.value = 0; this.amb.connect(this.sfx);
     // reverb
     this.verb = ctx.createConvolver(); this.verb.buffer = this.impulse(3.2, 2.2);
@@ -108,6 +109,7 @@ export class AudioEngine {
     this.music.gain.setTargetAtTime(m * 0.5, this.ctx.currentTime, 0.2);
     this.sfx.gain.setTargetAtTime(s, this.ctx.currentTime, 0.2);
   }
+  setUnderwater(on) { if (!this.ctx) return; this.uw.frequency.setTargetAtTime(on ? 420 : 22000, this.ctx.currentTime, 0.08); if (on) this.play('dunk', null, 0.5); }
   setMode(mode) {
     if (!this.ctx) { this.mode = mode; return; }
     if (this.mode === mode) return;

@@ -176,3 +176,6 @@ input[type=range]{accent-color:var(--gold);width:180px}
   #minimap{width:120px;height:120px}
   #zoneInfo{top:142px;width:120px}
 }
+
+#uwOverlay{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;transition:opacity .25s;background:radial-gradient(ellipse at 50% 35%,rgba(40,140,150,0) 35%,rgba(4,40,48,.6) 100%),linear-gradient(180deg,rgba(120,200,200,.10),rgba(0,30,40,.25))}
+#uwOverlay.on{opacity:1}

@@ -6,6 +6,7 @@ import { clamp, lerp } from './noise.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _Z = new THREE.Vector3(0, 0, 1), _Y = new THREE.Vector3(0, 1, 0), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
 const PI = Math.PI;
+const _eGrip = new THREE.Euler(Math.PI / 2, 0, 0);
 
 export const SKIN_TONES = ['#f1c9a5', '#e0ac7e', '#c68a5a', '#a86b3d', '#7d4a26', '#55331a'];
 export const HAIR_COLORS = ['#1b1410', '#3b2414', '#6b4423', '#a8763e', '#d9b46a', '#8c2f1a', '#c9c3b8', '#2b2b33'];
@@ -39,8 +40,9 @@ function loft(cx, rings, wf, seg = 24, deform = null) {
   rings.forEach(([y, rx, rz, cz = 0], i) => {
     for (let j = 0; j < seg; j++) {
       const a = j / seg * PI * 2; let x = cx + rx * Math.sin(a), z = cz + rz * Math.cos(a);
-      if (deform) { const d = deform(x, y, z, a); x += d[0]; z += d[1]; }
-      pos.push(x, y, z); uv.push(j / seg, i / (rings.length - 1));
+      let yy = y;
+      if (deform) { const d = deform(x, y, z, a); x += d[0]; z += d[1]; if (d[2]) yy += d[2]; }
+      pos.push(x, yy, z); uv.push(j / seg, i / (rings.length - 1));
       const w = wf(x, y); si.push(BI[w[0][0]], w[1] ? BI[w[1][0]] : 0, 0, 0); sw.push(w[0][1], w[1] ? w[1][1] : 0, 0, 0);
     }
   });
@@ -60,17 +62,42 @@ function bodyLofts(L, F, colors) {
   const { shirt, pants, skin, boot } = colors, out = [];
   const gauss = (x, y, x0, y0, sx, sy) => Math.exp(-((x - x0) ** 2) / sx - ((y - y0) ** 2) / sy);
   const torsoW = (x, y) => y > 1.21 ? joint(1.33, 'chest', 'spine', 0.07)(y) : joint(1.1, 'spine', 'hips', 0.05)(y);
-  const chestShape = (x, y, z, a) => {
-    if (z <= 0) return [0, -0.012 * gauss(Math.abs(x), y, 0.08, 1.4, 0.004, 0.006)]; // shoulder blades
+  const TORSO = [
+    [1.59, 0.05, 0.048, -0.004], [1.565, 0.085, 0.064, -0.006], [1.535, 0.128 - 0.01 * F, 0.084, -0.006], [1.5, 0.18 - 0.016 * F, 0.104, -0.003], [1.46, 0.2 - 0.024 * F, 0.116, 0],
+    [1.43, 0.198 - 0.032 * F, 0.121, 0.002], [1.4, 0.192 - 0.036 * F, 0.124, 0.004], [1.36, 0.186 - 0.034 * F, 0.125, 0.006], [1.32, 0.176 - 0.03 * F, 0.124, 0.008], [1.28, 0.165 - 0.03 * F, 0.12, 0.007], [1.24, 0.154 - 0.03 * F, 0.114, 0.005],
+    [1.2, 0.147 - 0.03 * F, 0.108, 0.003], [1.15, 0.142 - 0.028 * F, 0.104, 0], [1.11, 0.145 - 0.016 * F, 0.104, 0], [1.08, 0.15 - 0.006 * F, 0.106, 0], [1.02, 0.155 + 0.004 * F, 0.108, 0], [0.99, 0.15, 0.104, 0],
+  ];
+  const prof = (y) => { for (let i = 1; i < TORSO.length; i++) if (y >= TORSO[i][0]) { const A = TORSO[i - 1], B = TORSO[i], t = (y - B[0]) / (A[0] - B[0]); return [B[1] + (A[1] - B[1]) * t, B[2] + (A[2] - B[2]) * t, (B[3] || 0) + ((A[3] || 0) - (B[3] || 0)) * t]; } return TORSO[TORSO.length - 1].slice(1); };
+  const bustAndPecs = (x, y, a) => {
     const b = F * 0.05 * (gauss(x, y, 0.072, 1.345, 0.0026, 0.0032) + gauss(x, y, -0.072, 1.345, 0.0026, 0.0032));
-    const pec = (1 - F) * 0.014 * (gauss(x, y, 0.07, 1.4, 0.004, 0.003) + gauss(x, y, -0.07, 1.4, 0.004, 0.003));
-    return [0, (b + pec) * Math.sqrt(Math.max(0, Math.cos(a)))];
+    const pec = (1 - F) * 0.016 * (gauss(x, y, 0.07, 1.39, 0.004, 0.003) + gauss(x, y, -0.07, 1.39, 0.004, 0.003));
+    return (b + pec) * Math.sqrt(Math.max(0, Math.cos(a)));
   };
-  out.push([loft(0, [
-    [1.59, 0.05, 0.048, -0.004], [1.565, 0.085, 0.064, -0.006], [1.535, 0.128 - 0.01 * F, 0.084, -0.006], [1.5, 0.168 - 0.022 * F, 0.104, -0.003], [1.46, 0.184 - 0.03 * F, 0.116, 0],
-    [1.4, 0.186 - 0.03 * F, 0.124, 0.004], [1.32, 0.17 - 0.026 * F, 0.124, 0.008], [1.24, 0.156 - 0.028 * F, 0.114, 0.005],
-    [1.15, 0.146 - 0.028 * F, 0.104, 0], [1.08, 0.15 - 0.008 * F, 0.106, 0], [1.02, 0.155 + 0.004 * F, 0.108, 0], [0.99, 0.15, 0.104, 0],
-  ], torsoW, 28, chestShape), 'spine', shirt, [0, 0, 0]]);
+  const chestShape = (x, y, z, a) => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    // folds where the tunic gathers above the belt
+    const fold = 0.0032 * Math.sin(y * 150 + a * 1.7) * gauss(0, y, 0, 1.15, 1, 0.003);
+    // scooped neckline at the front: the top edge sits on the chest so the collarbones show
+    const fr = Math.pow(Math.max(0, ca), 1.6), k = fr * sstep(1.465, 1.5, y);
+    if (k > 0) {
+      const yN = y + ((1.472 + (y - 1.465) * 0.12) - y) * k, P = prof(yN);
+      const tx = P[0] * sa, tz = P[2] + P[1] * ca + bustAndPecs(tx, yN, a);
+      const lip = 0.006 * k; // the hem stands slightly proud of the skin
+      return [(tx - x) * k + lip * sa, (tz - z) * k + lip * ca, yN - y];
+    }
+    if (z <= 0) return [fold * sa, -0.012 * gauss(Math.abs(x), y, 0.08, 1.4, 0.004, 0.006) + fold * ca]; // shoulder blades
+    return [fold * sa, bustAndPecs(x, y, a) + fold * ca];
+  };
+  out.push([loft(0, TORSO, torsoW, 36, chestShape), 'spine', shirt, [0, 0, 0]]);
+  // skin of the upper chest and collarbones, visible above the neckline
+  const clav = (x, y, z, a) => {
+    const ca = Math.cos(a); if (ca <= 0) return [0, 0];
+    const ax = Math.abs(x), ly = 1.507 + (ax - 0.015) * 0.17, onBone = sstep(0.01, 0.03, ax) * sstep(0.17, 0.13, ax);
+    const bump = 0.0075 * Math.exp(-((y - ly) ** 2) / 0.00006) * onBone - 0.006 * gauss(x, y, 0, 1.515, 0.0003, 0.0004);
+    return [0, bump * ca + bustAndPecs(x, y, a) * 0.96];
+  };
+  const sk = (y, s = 0.985) => { const P = prof(y); return [y, P[0] * s, P[1] * s, P[2]]; };
+  out.push([loft(0, [[1.6, 0.046, 0.046, -0.002], [1.575, 0.07, 0.058, -0.004], sk(1.545, 0.99), sk(1.52, 0.985), sk(1.495, 0.975), sk(1.47, 0.95), sk(1.44, 0.93)], torsoW, 28, clav), 'chest', skin, [0, 0, 0]]);
   // pelvis (trousers), lower edge follows the thighs
   const pelvisW = (x, y) => { const k = sstep(0.95, 0.83, y) * sstep(0.02, 0.09, Math.abs(x)) * 0.65; return k > 0 ? [['hips', 1 - k], [x > 0 ? 'thL' : 'thR', k]] : [['hips', 1]]; };
   out.push([loft(0, [
@@ -99,11 +126,21 @@ function bodyLofts(L, F, colors) {
       [1.35, 0.052 - 0.008 * F, 0.054, 0.006], [1.27, 0.045 - 0.006 * F, 0.046], [1.21, 0.041 - 0.004 * F, 0.042],
       [1.19, 0.042 - 0.004 * F, 0.043], [1.13, 0.046 - 0.007 * F, 0.044, 0.002], [1.06, 0.04 - 0.006 * F, 0.037], [1.0, 0.033 - 0.004 * F, 0.031], [0.96, 0.03 - 0.003 * F, 0.028],
     ];
-    out.push([loft(cx, armRings, armW, 18), sh, L.sleeves ? shirt : skin, [0, 0, 0]]);
-    if (!L.sleeves) out.push([loft(cx, [[1.54, 0.008, 0.008], [1.532, 0.038, 0.04], [1.515, 0.06 - 0.005 * F, 0.064], [1.485, 0.07 - 0.007 * F, 0.071], [1.45, 0.068 - 0.009 * F, 0.066], [1.4, 0.062 - 0.008 * F, 0.062], [1.37, 0.06 - 0.008 * F, 0.06], [1.365, 0.03, 0.03]], armW, 18), sh, shirt, [0, 0, 0]]);
+    const out_ = Math.sign(cx), g1 = (y, y0, s) => Math.exp(-((y - y0) ** 2) / s);
+    const armShape = (x, y, z, a) => {
+      const sa = Math.sin(a), ca = Math.cos(a);
+      let dr = 0.012 * (1 - 0.4 * F) * g1(y, 1.485, 0.0009) * Math.max(0, sa * out_ * 0.7 + 0.45); // deltoid
+      dr += 0.01 * (1 - 0.5 * F) * g1(y, 1.34, 0.0018) * Math.max(0, ca) ** 2; // biceps
+      dr += 0.008 * (1 - 0.4 * F) * g1(y, 1.395, 0.0028) * Math.max(0, -ca) ** 2; // triceps
+      dr += 0.0065 * g1(y, 1.135, 0.0016) * Math.max(0, ca * 0.6 + sa * out_ * 0.6); // forearm
+      dr += 0.005 * g1(y, 1.205, 0.0004) * Math.max(0, -ca) ** 3; // point of the elbow
+      return [dr * sa, dr * ca];
+    };
+    out.push([loft(cx, armRings.flatMap((r, i) => i < armRings.length - 1 ? [r, [(r[0] + armRings[i + 1][0]) / 2, (r[1] + armRings[i + 1][1]) / 2, (r[2] + armRings[i + 1][2]) / 2, ((r[3] || 0) + (armRings[i + 1][3] || 0)) / 2]] : [r]), armW, 22, armShape), sh, L.sleeves ? shirt : skin, [0, 0, 0]]);
+    if (!L.sleeves) out.push([loft(cx, [[1.54, 0.008, 0.008], [1.532, 0.038, 0.04], [1.515, 0.06 - 0.005 * F, 0.064], [1.485, 0.07 - 0.007 * F, 0.071], [1.45, 0.068 - 0.009 * F, 0.066], [1.4, 0.062 - 0.008 * F, 0.062], [1.37, 0.06 - 0.008 * F, 0.06], [1.365, 0.03, 0.03]], armW, 22, armShape), sh, shirt, [0, 0, 0]]);
   }
   // neck
-  out.push([loft(0, [[1.69, 0.044, 0.047, 0.004], [1.63, 0.048, 0.052], [1.575, 0.054 - 0.004 * F, 0.058, -0.004], [1.53, 0.06, 0.06, -0.006]], (x, y) => joint(1.63, 'head', 'neck', 0.03)(y), 18), 'neck', skin, [0, 0, 0]]);
+  out.push([loft(0, [[1.69, 0.044, 0.047, 0.004], [1.63, 0.048, 0.052], [1.575, 0.054 - 0.004 * F, 0.058, -0.004], [1.53, 0.06, 0.06, -0.006]], (x, y) => joint(1.63, 'head', 'neck', 0.03)(y), 22, (x, y, z, a) => { const ca = Math.cos(a); if (ca <= 0) return [0, 0]; const lx = 0.012 + (y - 1.53) * 0.25, d = 0.004 * Math.exp(-((Math.abs(x) - lx) ** 2) / 0.00012) * ca; return [Math.sin(a) * d, ca * d]; }), 'neck', skin, [0, 0, 0]]);
   return out;
 }
 
@@ -242,11 +279,10 @@ export class Humanoid {
       ...bodyLofts(L, F, { shirt: L.shirt, pants: L.pants, skin: L.skin, boot: L.boot }),
       [Cy(0.172 + 0.02 * F, 0.17 + 0.02 * F, 0.055, 28), 'hips', L.belt, [0, 1.045, 0], null, [1, 1, 0.72]],
       [S(0.025, 8, 6), 'hips', '#a88a3c', [0, 1.04, 0.135]],
-      [new THREE.TorusGeometry(0.075, 0.024, 8, 22), 'chest', shirtDark, [0, 1.535, 0.005], [PI / 2, 0, 0], [1.1, 0.95, 1]],
       [C(0.005, 0.12, 6), 'spine', shirtDark, [0, 1.16, 0.106]],
       [S(0.115, 28, 22), 'head', L.skin, [0, 1.75, 0.005], null, [0.9 - 0.03 * F, 1.08, 1]],
       [S(0.07, 16, 12), 'head', L.skin, [0, 1.69, 0.03], null, [1.15 - 0.15 * F, 0.8, 1.05]], // jaw
-      [S(0.026, 10, 8), 'head', L.skin, [0.055, 1.73, 0.085], null, [1, 0.8, 0.7]], [S(0.026, 10, 8), 'head', L.skin, [-0.055, 1.73, 0.085], null, [1, 0.8, 0.7]], // cheekbones
+      [S(0.024, 10, 8), 'head', L.skin, [0.05, 1.735, 0.074], null, [1, 0.6, 0.55]], [S(0.024, 10, 8), 'head', L.skin, [-0.05, 1.735, 0.074], null, [1, 0.6, 0.55]], // cheekbones
       [S(0.022, 8, 6), 'head', skinDark, [0, 1.735, 0.112], null, [1, 1.3, 1]],
       [S(0.02, 10, 8), 'head', '#efeae0', [0.042, 1.765, 0.097]], [S(0.02, 10, 8), 'head', '#efeae0', [-0.042, 1.765, 0.097]],
       [S(0.011, 8, 6), 'head', L.eye, [0.042, 1.765, 0.114]], [S(0.011, 8, 6), 'head', L.eye, [-0.042, 1.765, 0.114]],
@@ -257,8 +293,8 @@ export class Humanoid {
     ];
     // hair
     const cap = (t = 0.52) => S(0.124, 22, 12, 0, PI * 2, 0, PI * t);
-    if (L.style === 'buzz') parts.push([S(0.119, 22, 12, 0, PI * 2, 0, PI * 0.45), 'head', L.hair, [0, 1.756, -0.004], null, [0.96, 1.05, 1.02]]);
-    else parts.push([cap(), 'head', L.hair, [0, 1.758, -0.01], null, [0.97, 1.06, 1.06]]);
+    if (L.style === 'buzz') parts.push([S(0.119, 26, 14, 0, PI * 2, 0, PI * 0.5), 'head', L.hair, [0, 1.756, -0.008], [-0.42, 0, 0], [0.93 - 0.03 * F, 1.05, 1.02]]);
+    else parts.push([cap(), 'head', L.hair, [0, 1.758, -0.014], [-0.42, 0, 0], [0.94 - 0.03 * F, 1.06, 1.06]]);
     if (L.style === 'long') { parts.push([C(0.085, 0.14, 16), 'head', L.hair, [0, 1.64, -0.065], null, [1.25, 1, 0.62]]); parts.push([S(0.07, 12, 10), 'chest', L.hair, [0, 1.52, -0.1], null, [1.4, 1, 0.6]]); }
     if (L.style === 'ponytail') { parts.push([C(0.035, 0.2, 10), 'head', L.hair, [0, 1.66, -0.15], [0.35, 0, 0]]); parts.push([S(0.04, 10, 8), 'head', L.hair, [0, 1.78, -0.12]]); }
     if (L.style === 'braid') for (let i = 0; i < 5; i++) parts.push([S(0.035 - i * 0.003, 10, 8), 'chest', L.hair, [0, 1.7 - i * 0.065, -0.13 - i * 0.012]]);
@@ -267,7 +303,11 @@ export class Humanoid {
       parts.push([Cy(0.04 - 0.004 * F, 0.036 - 0.004 * F, 0.07, 16), 'el' + s, '#3a2a1c', [x, 1.0, 0], null, [1, 1, 0.95]]);
       parts.push([S(0.048 - 0.004 * F, 14, 12), 'ha' + s, L.skin, [x, 0.905, 0.005], null, [0.62, 1.15, 0.95]]);
       parts.push([C(0.014, 0.03, 6), 'ha' + s, L.skin, [x + (x > 0 ? -0.03 : 0.03), 0.92, 0.03], [0.5, 0, 0]]);
-      for (let f = 0; f < 4; f++) parts.push([C(0.0105, 0.04, 5), 'ha' + s, L.skin, [x + (x > 0 ? 0.004 : -0.004), 0.852, -0.018 + f * 0.014]]);
+      for (let f = 0; f < 4; f++) {
+        const fl = f === 0 || f === 3 ? 0.85 : 1, zz = -0.019 + f * 0.0135, sx = x > 0 ? 1 : -1;
+        parts.push([C(0.0098, 0.026 * fl, 6), 'ha' + s, L.skin, [x + sx * 0.003, 0.858, zz]]);
+        parts.push([C(0.0088, 0.02 * fl, 6), 'ha' + s, L.skin, [x - sx * 0.002, 0.83 + (1 - fl) * 0.01, zz], [0, 0, -sx * 0.5]]);
+      }
     }
     // legs
     if (!F) parts.push([C(0.012, 0.5, 6), 'chest', '#3a2a1c', [0, 1.3, 0.13], [0.12, 0, 0.72], [1, 1, 0.6]]);
@@ -386,6 +426,14 @@ export class Humanoid {
       T.shL[0] = -1.3 + Math.sin(k) * 0.7; T.shR[0] = -1.3 + Math.sin(k) * 0.7; T.shL[2] = 0.5 + Math.cos(k) * 0.5; T.shR[2] = -0.5 - Math.cos(k) * 0.5;
       T.thL[0] = Math.sin(k * 2) * 0.3; T.thR[0] = -Math.sin(k * 2) * 0.3; T.knL[0] = 0.3; T.knR[0] = 0.3;
     }
+    if (s.dive) {
+      const k = this.t * (sp > 0.3 ? 4.2 : 1.6), st = Math.cos(k);
+      hipY = 0.98; T.hips[0] = 1.32; T.spine[0] = -0.08; T.head[0] = -0.85; T.neck[0] = -0.2;
+      T.shL[0] = -2.75 + Math.sin(k) * 0.5; T.shR[0] = -2.75 + Math.sin(k) * 0.5; T.shL[2] = 0.2 + Math.max(0, st) * 1.0; T.shR[2] = -0.2 - Math.max(0, st) * 1.0;
+      T.elL[0] = -0.2 - Math.max(0, -st) * 1.3; T.elR[0] = -0.2 - Math.max(0, -st) * 1.3;
+      T.thL[0] = Math.sin(k * 2) * 0.32; T.thR[0] = -Math.sin(k * 2) * 0.32; T.knL[0] = 0.2 + Math.max(0, Math.sin(k * 2)) * 0.45; T.knR[0] = 0.2 + Math.max(0, -Math.sin(k * 2)) * 0.45;
+      T.ftL[0] = 0.7; T.ftR[0] = 0.7;
+    }
     const w = WEAPONS[this.weaponType || 'fists'];
     // holding pose
     if (this.weaponType && this.weaponType !== 'fists' && !s.swim) {
@@ -465,6 +513,23 @@ export class Humanoid {
       if (lo) { T.spine[0] += kf(p, [[0, 0], [0.5, 0.35], [1, 0]]); hipY -= kf(p, [[0, 0], [0.5, 0.15], [1, 0]]); T.thL[0] -= kf(p, [[0, 0], [0.5, 0.5], [1, 0]]); T.knL[0] += kf(p, [[0, 0], [0.5, 0.6], [1, 0]]); }
       if (hi) { T.spine[0] += kf(p, [[0, 0], [0.5, -0.15], [1, 0]]); T.thR[0] += kf(p, [[0, 0], [0.5, 0.4], [1, 0]]); }
       if (twoH) { T.shL[0] = T.shR[0] + 0.3; T.elL[0] = -0.9; T.shL[1] = -0.5; }
+    } else if (a === 'lungeStab') { // chamber the blade at the hip, then drive it straight in
+      T.shR[0] = kf(p, [[0, -0.6], [0.3, -0.35], [0.4, -0.3], [0.5, -1.25], [0.58, -1.5], [0.78, -1.45], [1, -0.6]]);
+      T.shR[2] = kf(p, [[0, -0.1], [0.3, -0.45], [0.4, -0.5], [0.52, 0.05], [0.78, 0.05], [1, -0.1]]);
+      T.shR[1] = kf(p, [[0, 0], [0.35, 0.3], [0.55, -0.15], [1, 0]]);
+      T.elR[0] = kf(p, [[0, -0.6], [0.3, -1.9], [0.4, -2.0], [0.5, -0.7], [0.58, -0.05], [0.78, -0.15], [1, -0.6]]);
+      T.spine[1] = kf(p, [[0, 0], [0.35, 0.55], [0.42, 0.6], [0.56, -0.55], [0.78, -0.45], [1, 0]]);
+      T.spine[0] += kf(p, [[0, 0], [0.4, -0.05], [0.58, 0.35], [0.78, 0.3], [1, 0]]);
+      T.thL[0] -= kf(p, [[0, 0], [0.4, 0], [0.58, 0.45], [0.8, 0.4], [1, 0]]); T.knL[0] += kf(p, [[0, 0], [0.58, 0.55], [0.8, 0.5], [1, 0]]);
+      hipY -= kf(p, [[0, 0], [0.58, 0.08], [0.8, 0.07], [1, 0]]);
+      if (twoH) { T.shL[0] = T.shR[0] + 0.25; T.elL[0] = T.elR[0] - 0.4; T.shL[1] = -0.55; T.shL[2] = -0.2; }
+    } else if (a === 'stabDown') { // overhand stab with the blade pointing down
+      T.shR[0] = kf(p, [[0, -0.6], [0.32, -2.7], [0.42, -2.85], [0.54, -1.2], [0.62, -0.75], [0.8, -0.8], [1, -0.6]]);
+      T.shR[2] = kf(p, [[0, -0.1], [0.32, -0.3], [0.55, 0.15], [1, -0.1]]);
+      T.elR[0] = kf(p, [[0, -0.6], [0.32, -1.7], [0.42, -1.85], [0.54, -0.7], [0.62, -0.45], [0.8, -0.5], [1, -0.6]]);
+      T.spine[0] += kf(p, [[0, 0], [0.42, -0.18], [0.6, 0.38], [0.8, 0.3], [1, 0]]);
+      T.spine[1] = kf(p, [[0, 0], [0.4, 0.25], [0.6, -0.2], [1, 0]]);
+      hipY -= kf(p, [[0, 0], [0.6, 0.07], [1, 0]]);
     } else if (a === 'punch') {
       T.shR[0] = kf(p, [[0, -0.7], [0.3, -0.9], [0.5, -1.55], [1, -0.7]]);
       T.elR[0] = kf(p, [[0, -2.0], [0.3, -2.2], [0.5, -0.1], [1, -2.0]]);
@@ -482,7 +547,7 @@ export class Humanoid {
     } else if (a === 'reload') {
       T.shR[0] = -0.9; T.elR[0] = -1.6 + Math.sin(p * PI * 2) * 0.4; T.shL[0] = -0.8; T.elL[0] = -0.6; T.head[0] = 0.4;
     }
-    const MELEE = ['slash', 'heavy', 'overhead', 'slashSide', 'heavySide', 'slashUp', 'thrust', 'stab', 'thrustHigh', 'stabLow', 'punch', 'hook'];
+    const MELEE = ['slash', 'heavy', 'overhead', 'slashSide', 'heavySide', 'slashUp', 'thrust', 'stab', 'thrustHigh', 'stabLow', 'punch', 'hook', 'lungeStab', 'stabDown'];
     if (a && MELEE.includes(a)) {
       const heavyA = a === 'heavy' || a === 'heavySide' || a === 'overhead' || twoH, g = heavyA ? 1.25 : 1, lk = 1 - runK * 0.65;
       const step = kf(p, [[0, 0], [0.32, -0.35], [0.42, -0.4], [0.56, 1], [0.78, 0.85], [1, 0]]) * g * lk;
@@ -573,6 +638,16 @@ export class Humanoid {
       _q3.setFromUnitVectors(_Y, _v3.set(0, 0.25, 1).normalize().applyQuaternion(oq));
       this.gripR.quaternion.copy(pq.invert().multiply(_q3)); this.gripJav = true;
     } else if (this.gripJav) { this.gripR.rotation.set(PI / 2, 0, 0); this.gripJav = false; }
+    const STABS = { thrust: 1, thrustHigh: 1, stab: 1, stabLow: 1, lungeStab: 1, stabDown: -1 };
+    if (a && STABS[a] && this.weapon && !s.throwAim) {
+      const wgt = kf(p, [[0, 0], [0.22, 1], [0.85, 1], [1, 0]]);
+      this.obj.updateMatrixWorld(true);
+      const pq = this.gripR.parent.getWorldQuaternion(_q1), oq = this.obj.getWorldQuaternion(_q2);
+      const dir = STABS[a] < 0 ? _v3.set(0, -0.75, 0.66) : _v3.set(0, 0.04 + (s.pitch || 0) * 0.5, 1);
+      _q3.setFromUnitVectors(_Y, dir.normalize().applyQuaternion(oq));
+      const target = pq.invert().multiply(_q3);
+      this.gripR.quaternion.setFromEuler(_eGrip).slerp(target, wgt); this.gripStab = true;
+    } else if (this.gripStab && !s.throwAim) { this.gripR.rotation.set(PI / 2, 0, 0); this.gripStab = false; }
     // nocked arrow runs from the drawing hand through the bow hand
     if (this.nock.visible) {
       this.obj.updateMatrixWorld(true);

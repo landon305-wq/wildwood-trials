@@ -5,6 +5,7 @@ import { U } from './world.js';
 import { rng, clamp, lerp, angDiff } from './noise.js';
 import { Hud } from './hud.js';
 import { AmbientLife } from './life.js';
+import { Underwater } from './underwater.js';
 
 const DIFF = {
   easy: { acc: 0.11, react: 0.8, aggr: 0.6, block: 0.08, sight: 0.75 },
@@ -19,7 +20,8 @@ const DAY_LEN = 540, START_TOD = 0.3;
 export const isoLimit = (time, alive) => Math.max(60, 230 - Math.max(0, time) * 0.13 - (24 - alive) * 2.5);
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
-const ANIMS = ['slash', 'heavy', 'thrust', 'stab', 'punch', 'throw', 'reload', 'slashSide', 'slashUp', 'overhead', 'heavySide', 'thrustHigh', 'stabLow', 'hook', 'grab'];
+const ANIMS = ['slash', 'heavy', 'thrust', 'stab', 'punch', 'throw', 'reload', 'slashSide', 'slashUp', 'overhead', 'heavySide', 'thrustHigh', 'stabLow', 'hook', 'grab', 'lungeStab', 'stabDown'];
+const STAB_ANIMS = new Set(['thrust', 'thrustHigh', 'stab', 'stabLow', 'lungeStab', 'stabDown']);
 const HEAVY_ANIMS = new Set(['heavy', 'heavySide', 'overhead']), WIDE_ANIMS = new Set(['slashSide', 'heavySide', 'hook']);
 const BEASTS = ['wolf', 'herder', 'bird', 'wisp'];
 
@@ -82,6 +84,7 @@ export class Game {
     if (this.training) this.setupTraining(); else if (this.isHost) this.spawnInitialLoot();
     this.buildZone(opts.seed);
     this.life = new AmbientLife(this.group, this.world);
+    this.under = new Underwater(this.group, this.world); this.wasUnder = false;
     this.buildNests(opts.seed); this.swarms = []; this.sky = null; this.hitstop = 0; this.lock = null;
     { // pillar of golden light over the Cornucopia while the feast is on
       const pg = new THREE.CylinderGeometry(2.2, 3.2, 160, 32, 1, true); pg.translate(0, 80, 0);
@@ -103,8 +106,10 @@ export class Game {
   nearestTribute(t) { let best = null, bd = 1e9; for (const o of this.tributes) { if (o === t || !o.alive) continue; const d = o.pos.distanceTo(t.pos); if (d < bd) { bd = d; best = o; } } return { o: best, d: bd }; }
   viewTarget() { return this.spectating || this.me; }
   newBrain(t) {
-    const r = this.rand, a = r() * Math.PI * 2, d = 120 + r() * 140;
-    return { think: r() * 0.3, mode: 'idle', goal: null, goalKind: null, enemy: null, aggr: 0.3 + r() * 0.9, rusher: r() < 0.45, home: [Math.cos(a) * d, Math.sin(a) * d],
+    const r = this.rand, a = r() * Math.PI * 2;
+    this.lonerN = this.lonerN || 0; const loner = this.lonerN < 2 && r() < 0.2; if (loner) this.lonerN++;
+    const d = loner ? 150 + r() * 120 : 50 + r() * 55;
+    return { think: r() * 0.3, mode: 'idle', goal: null, goalKind: null, enemy: null, loner, aggr: loner ? 0.3 + r() * 0.4 : 0.6 + r() * 0.8, rusher: !loner && r() < 0.55, home: [Math.cos(a) * d, Math.sin(a) * d],
       strafe: 1, strafeT: 0, react: 0, drawTarget: 0.9, aimErr: new THREE.Vector3(), lastPos: new THREE.Vector3(), stuckT: 0, unstickT: 0, side: r() < 0.5 ? 1 : -1, blockT: 0, useCd: 0, wantSleep: false };
   }
   findTarget(id) { return this.tmap.get(id) || this.mutts.get(id); }
@@ -185,6 +190,9 @@ export class Game {
     const w = t.wdef;
     c.block = this.mouse.r && w.kind === 'melee';
     c.aim = this.mouse.r && w.kind !== 'melee';
+    // stab: hold your guard (right mouse) and click — swords, spears and knives
+    c.stab = c.block && !!this.pressed.M0 && !!w.stab; if (c.stab) this.stabHeld = true;
+    if (this.stabHeld) { c.attack = false; if (this.released.M0 || !this.mouse.l) { c.attackReleased = false; this.stabHeld = false; } }
     c.throwAim = !!(k.KeyR || this.pressed.KeyR);
     if (c.attack || c.aim || c.block || c.throwAim || c.grab || t.action || t.draw > 0 || t.perched) c.faceYaw = this.camYaw;
     c.aimPoint = this.aimPoint();
@@ -261,6 +269,7 @@ export class Game {
     this.world.update(dt, this.camera.position);
     this.audio.day = this.world.dayFactor;
     this.life.update(dt, this.camera.position, this.world.dayFactor);
+    this.updateUnderwater(dt);
     this.audio.listener.x = this.camera.position.x; this.audio.listener.z = this.camera.position.z; this.audio.listener.yaw = this.camYaw;
     this.hud.update(dt);
     this.netTick(dt);
@@ -326,7 +335,7 @@ export class Game {
     const wd = W.waterDepth(t.pos.x, t.pos.z);
     t.swim = wd > 1.15;
     if (t.dunkT > 0) { t.dunkT -= dt; c = blankCtrl(); }
-    t.dive = t.swim && (c.crouch || t.dunkT > 0) && wd > 2.0;
+    t.dive = t.swim && t.pos.y < -1.75;
     if (t.dive) { t.breath -= dt * (t.dunkT > 0 ? 16 : 9); if (t.breath <= 0) { t.breath = 0; t.hp -= 6 * dt; if (t.hp <= 0) { const rc = this.time - t.lastHitT < 12 ? t.lastHitBy : null; this.kill(t, rc, rc ? 'was drowned' : 'drowned'); return; } } }
     else { if (t.breath < 40 && t.swim && !t.gasped) { t.gasped = true; this.audio.play('gasp', t.pos); } if (t.breath > 60) t.gasped = false; t.breath = Math.min(100, t.breath + dt * 30); }
     t.crouch = c.crouch && !t.swim;
@@ -353,8 +362,19 @@ export class Game {
     if (t.rollT > 0) { t.rollT -= dt; const rs = 7.4 * Math.min(1, t.rollT / 0.2 + 0.35); t.vel.x = t.rollDir.x * rs; t.vel.z = t.rollDir.z * rs; }
     if (canSprint) { t.stam -= 13 * dt; t.stamUse = 0.8; }
     if (c.jump && t.grounded && !t.swim && t.stam > 10 && !cd && !t.inj.leg) { t.vel.y = 7.2; t.grounded = false; t.stam -= 10; t.stamUse = 0.8; }
-    if (t.swim) { t.vel.y = ((t.dive ? Math.max(-2.7, W.heightAt(t.pos.x, t.pos.z) + 0.4) : -1.25) - t.pos.y) * 4; t.grounded = false; if (!t.wasSwim) this.audio.play('splash', t.pos); }
-    else t.vel.y -= 22 * dt;
+    if (t.swim) {
+      const surf = -1.25, bed = W.heightAt(t.pos.x, t.pos.z) + 0.3;
+      let vy;
+      if (t.dunkT > 0) vy = -2.4;
+      else if (c.crouch) vy = moving ? clamp(Math.sin(t.pitch || 0) * 3.4 - 0.2, -2.6, 2.6) : -1.3; // swim toward where you look
+      else vy = Math.min(2.4, (surf - t.pos.y) * 3); // float back up
+      if (c.jump) vy = 2.8;
+      if (t.pos.y + vy * dt < bed) vy = Math.max(0, (bed - t.pos.y) / Math.max(dt, 1e-3));
+      if (t.pos.y + vy * dt > surf) vy = (surf - t.pos.y) / Math.max(dt, 1e-3);
+      t.vel.y = vy; t.grounded = false; if (!t.wasSwim) this.audio.play('splash', t.pos);
+    }
+    else if (t.wasSwim && t === this.me) this.crouchToggle = false;
+    if (!t.swim) t.vel.y -= 22 * dt;
     t.wasSwim = t.swim;
     t.pos.addScaledVector(t.vel, dt);
     W.collide(t.pos, 0.35);
@@ -463,7 +483,8 @@ export class Game {
     t.aiming = !!(c.aim || t.draw > 0 || (w.kind === 'thrown' && t.action) || t.throwAimT > 0.1);
     if (c.grab && !t.action && t.cd <= 0 && t.stam >= 15) { t.action = { anim: 'grab', t: 0, dur: 0.6, hitAt: 0.32, fired: false, kind: 'grab' }; t.cd = 0.85; t.stam -= 15; t.stamUse = 1; t.charge = 0; t.draw = 0; t.block = false; }
     if (w.kind === 'melee') {
-      if (c.instant) { if (c.power) this.startMelee(t, w, true); else if (c.attackPressed) this.startMelee(t, w, false); }
+      if (c.stab) { if (this.canSwing(t)) { t.block = false; t.charge = 0; this.startMelee(t, w, false, true); } }
+      else if (c.instant) { if (c.power) this.startMelee(t, w, true); else if (c.attackPressed) this.startMelee(t, w, false); }
       else {
         // tap = quick attack (several variations), hold = power attack that breaks guards
         if (c.attack && !t.action && t.cd <= 0 && !t.block) { t.charge = Math.min(1.2, t.charge + dt); if (t.charge > 0.3) t.stamUse = 0.5; }
@@ -532,7 +553,7 @@ export class Game {
   }
   // a swing can start when idle, or cancel the recovery of a swing that already landed its hit frame
   canSwing(t) { return (!t.action && t.cd <= 0) || !!(t.action && t.action.kind === 'melee' && t.action.fired && t.action.t > 0.66); }
-  startMelee(t, w, power) {
+  startMelee(t, w, power, stab = false) {
     if (!this.canSwing(t) || t.stam < w.stam * 0.4) return;
     if (t.action) { t.action = null; t.lastSwingEnd = this.time; }
     const chain = !power && this.time - (t.lastSwingEnd ?? -9) < 0.5;
@@ -544,6 +565,10 @@ export class Game {
     else { anim = list[Math.floor(Math.random() * list.length)]; if (anim === t.lastAnim && list.length > 1) anim = list[(list.indexOf(anim) + 1) % list.length]; }
     if (t.combo === 2) anim = list.includes('thrust') && !list.includes('slash') ? 'thrustHigh' : w.anim === 'heavy' ? 'heavySide' : t.weapon.t === 'fists' ? 'hook' : 'overhead'; // combo finisher
     if (lunge) { anim = list.includes('thrust') ? 'thrust' : list.includes('stab') ? 'stab' : 'slashSide'; t.vel.x += Math.sin(t.yaw) * 4.5; t.vel.z += Math.cos(t.yaw) * 4.5; }
+    if (w.stab && !power && (stab || (t.bot && Math.random() < 0.3))) {
+      anim = w.stab === 'knife' ? (t.lastAnim === 'stab' ? 'stabDown' : 'stab') : 'lungeStab';
+      if (anim === 'lungeStab' && !t.swim) { t.vel.x += Math.sin(t.yaw) * 3.4; t.vel.z += Math.cos(t.yaw) * 3.4; }
+    }
     t.lastAnim = anim;
     const heavy = power || HEAVY_ANIMS.has(anim);
     const dur = w.cd * (t.inj.arm ? 1.25 : 1) * (t.stam < 20 ? 1.3 : 1) * (anim === 'overhead' ? 1.1 : 1) * (power ? 1.2 : 1) * (t.swim ? 1.35 : 1);
@@ -617,7 +642,7 @@ export class Game {
     const n = anim === 'heavy' || anim === 'heavySide' || (wide && Math.random() < 0.35) ? 2 : 1;
     for (const h of cands.slice(0, n)) {
       const rr = Math.random() + t.pitch * 0.5;
-      const hb = anim === 'overhead' || anim === 'thrustHigh' ? 0.12 : anim === 'stabLow' ? -0.25 : 0;
+      const hb = anim === 'overhead' || anim === 'thrustHigh' || anim === 'stabDown' ? 0.12 : anim === 'stabLow' ? -0.25 : 0;
       const loc = h.o.isAnimal || h.o.isMutt ? 'torso' : rr + hb > 0.86 ? 'head' : rr + hb < 0.16 ? 'leg' : rr + hb < 0.3 ? 'arm' : 'torso';
       let amt = w.dmg * (t.inj.arm ? 0.75 : 1) * (t.stam < 15 ? 0.75 : 1) * (0.9 + Math.random() * 0.2);
       if (h.o.yaw !== undefined && !h.o.isMutt) { const ofx = Math.sin(h.o.yaw), ofz = Math.cos(h.o.yaw); if (ofx * h.dx + ofz * h.dz > 0.4) amt *= 1.35; }
@@ -628,9 +653,9 @@ export class Game {
       amt *= t.strength || 1;
       if (t.swim) amt *= 0.85; if (h.o.dunkT > 0) amt *= 1.25;
       const power = !!(t.action && t.action.power); if (power) amt *= 1.6;
-      if (anim === 'overhead') amt *= 1.12; else if (WIDE_ANIMS.has(anim)) amt *= 0.92;
+      if (anim === 'overhead') amt *= 1.12; else if (WIDE_ANIMS.has(anim)) amt *= 0.92; else if (anim === 'lungeStab') amt *= 1.15; else if (anim === 'stabDown') amt *= 1.1;
       if (t.weapon.t === 'arrow' && Math.random() < 0.25) { t.inv.ammo.arrow = Math.max(0, t.inv.ammo.arrow - 1); if (t === this.me) this.hud.announce('', 'Your arrow snapped!', 1.2); this.audio.play('break', t.pos, 0.5); }
-      this.dealDamage(h.o, { amt, from: t.id, loc, bleed: w.bleed, blunt: (w.blunt || 0) + (power ? 0.15 : 0), cause: w.name, dir: { x: h.dx * (power ? 1.6 : 1), z: h.dz * (power ? 1.6 : 1) }, melee: true, guardBreak: power }, t);
+      this.dealDamage(h.o, { amt, from: t.id, loc, bleed: w.bleed + (STAB_ANIMS.has(anim) ? 0.15 : 0), blunt: (w.blunt || 0) + (power ? 0.15 : 0), cause: w.name, dir: { x: h.dx * (power ? 1.6 : 1), z: h.dz * (power ? 1.6 : 1) }, melee: true, guardBreak: power }, t);
       this.audio.play(w.bleed > 0.2 ? 'slashHit' : 'hit', h.o.pos);
     }
     if (cands.length) {
@@ -983,6 +1008,20 @@ export class Game {
     if (t > 4.5 && Math.random() < dt * 25) this.particles.emit(new THREE.Vector3(S.center.x + (Math.random() - 0.5) * 12, 14, S.center.z + (Math.random() - 0.5) * 12), 4, [0xffd040, 0xffffff, 0xff4060, 0x40a0ff][Math.floor(Math.random() * 4)], 1.5, 0.05, 4, 1.2);
   }
 
+  // ---------------- underwater ----------------
+  updateUnderwater(dt) {
+    const cam = this.camera.position, W = this.world, day = W.dayFactor;
+    const under = cam.y < -0.02 && W.waterDepth(cam.x, cam.z) > 0.2;
+    const divers = []; for (const t of this.tributes) if (t.alive && t.swim && t.pos.y < -1.4 && t.pos.distanceTo(cam) < 40) divers.push(t);
+    this.under.update(dt, cam, under, day, divers);
+    const f = W.scene.fog, wu = W.waterMat.uniforms;
+    if (under) {
+      f.color.setRGB(0.02 + 0.08 * day, 0.1 + 0.22 * day, 0.12 + 0.22 * day); f.near = 0.3; f.far = 8 + 16 * day;
+      wu.uFog.value.copy(f.color); wu.uFogNear.value = 0.3; wu.uFogFar.value = f.far; this.under.setVolumeColor(f.color);
+    } else { f.near = 30; wu.uFogNear.value = 30; }
+    if (under !== this.wasUnder) { this.wasUnder = under; this.audio.setUnderwater(under); document.getElementById('uwOverlay')?.classList.toggle('on', under); }
+  }
+
   // ---------------- lock-on ----------------
   toggleLock() {
     if (this.lock) { this.lock = null; return; }
@@ -1056,20 +1095,22 @@ export class Game {
   // ---------------- the fallen, shown in the night sky with the anthem ----------------
   skyTribute(fallen) {
     this.audio.play('gong');
-    if (!fallen.length) return;
-    this.audio.anthem(3 + fallen.length * 3.2);
-    const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw), c = this.camera.position;
-    const pos = new THREE.Vector3(c.x + fx * 280, c.y + 130, c.z + fz * 280);
-    const frames = [sealTexture(), ...fallen.map(portraitTexture), sealTexture()];
+    const frames = [sealTexture(), ...fallen.map(t => portraitTexture(t, this.app.renderer)), sealTexture()];
+    this.audio.anthem(frames.length * 3.6 + 5);
+    const pos = new THREE.Vector3();
     if (this.sky) this.sky.items.forEach(it => this.group.remove(it.sp));
-    this.sky = { t: 0, items: frames.map((tex, k) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, fog: false, depthWrite: false })); sp.scale.set(95, 95, 1); sp.position.copy(pos); this.group.add(sp); return { sp, start: k * 3.2 }; }) };
+    this.sky = { t: 0, items: frames.map((tex, k) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, fog: false, depthWrite: false })); sp.scale.set(110, 110, 1); sp.position.copy(pos); sp.renderOrder = -1; this.group.add(sp); return { sp, start: 1.5 + k * 3.6 }; }), yaw: this.camYaw };
   }
   updateSky(dt) {
     if (!this.sky) return;
     const S = this.sky; S.t += dt; let alive = false;
+    // projected across the sky: it drifts to stay in front of you wherever you look
+    S.yaw += angDiff(S.yaw, this.camYaw) * Math.min(1, dt * 0.8);
+    const c = this.camera.position, el = 0.42, D = 320;
     for (const it of S.items) {
-      const k = S.t - it.start; const o = k < 0 || k > 3.6 ? 0 : Math.min(1, k / 0.6, (3.6 - k) / 0.6);
-      it.sp.material.opacity = o * 0.92; if (k < 3.6) alive = true;
+      const k = S.t - it.start; const o = k < 0 || k > 4.2 ? 0 : Math.min(1, k / 0.7, (4.2 - k) / 0.7);
+      it.sp.material.opacity = o * 0.9; if (k < 4.2) alive = true;
+      it.sp.position.set(c.x + Math.sin(S.yaw) * Math.cos(el) * D, c.y + Math.sin(el) * D, c.z + Math.cos(S.yaw) * Math.cos(el) * D);
     }
     if (!alive) { S.items.forEach(it => this.group.remove(it.sp)); this.sky = null; }
   }
@@ -1459,7 +1500,7 @@ export class Game {
       dead: !t.alive, deadT: t.deadT, limp: t.inj.leg, channel: sim ? !!t.channel : !!(R.flags & 64), hasAmmo: sim ? (t.inv.ammo[t.wdef.ammo] > 0) : !!(R.flags & 128),
       climb: climbing, climbMove: sim ? !!t.climb?.moving : Math.abs(t.vel.y) > 0.2, perch: perched, sleep: t.sleeping && t.alive,
       roll: sim ? (t.rollT > 0 ? 1 - t.rollT / 0.55 : -1) : (t.rRoll ? Math.min(0.999, (this.time - t.rRoll) / 0.55) : -1),
-      knock: t.alive && t.knockT > 0, charge: t.charge > 0.3 ? Math.min(1, (t.charge - 0.3) / 0.5) : 0, throwAim: t.throwAimT > 0.1, flinch: t.flinchT > 0 ? 1 : 0,
+      dive: t.alive && (sim ? !!t.dive : !!(R.flags & 65536)), knock: t.alive && t.knockT > 0, charge: t.charge > 0.3 ? Math.min(1, (t.charge - 0.3) / 0.5) : 0, throwAim: t.throwAimT > 0.1, flinch: t.flinchT > 0 ? 1 : 0,
     });
     const wm = m.weapon; if (wm && wm.userData.string) { const pos = wm.userData.string.geometry.attributes.position; pos.setZ(1, -wm.userData.D - t.draw * 0.42); pos.needsUpdate = true; }
     const dc = t.pos.distanceTo(this.camera.position);
@@ -1626,6 +1667,17 @@ export class Game {
     if (t.tracker && B.aggr > 0.5 && t.inv.w.length > 1 && t.hp > 50) { const n = this.nearestTribute(t).o; if (n && n.pos.distanceTo(p) < 250) { B.goal = [n.pos.x, n.pos.z]; B.goalKind = 'hunt'; return; } }
     const needs = t.inv.w.length < 3 || !t.inv.c.bandage || t.inv.canteen < 0 || !t.armor.body;
     if (needs) { const it = this.nearestItem(p, 70, false); if (it) { B.goal = [it.pos.x, it.pos.z]; B.goalKind = 'loot'; B.target = it.id; return; } }
+    // fighters go looking for other tributes instead of drifting off to the edge of the map
+    if (!B.loner && this.time > 45 && (!B.goal || B.goalKind !== 'seek' || Math.hypot(B.goal[0] - p.x, B.goal[1] - p.z) < 6)) {
+      const armed = t.inv.w.length > 1, others = this.tributes.filter(x => x !== t && x.alive);
+      if (others.length && (armed || Math.random() < 0.5)) {
+        others.sort((u, v) => u.pos.distanceToSquared(p) - v.pos.distanceToSquared(p));
+        const o = others[Math.floor(Math.random() * Math.min(3, others.length))], keep = armed && t.hp > 45 ? 6 : 22, ang = Math.random() * 6.28;
+        const gx = o.pos.x + Math.cos(ang) * keep, gz = o.pos.z + Math.sin(ang) * keep;
+        if (Math.hypot(gx - NZ.x, gz - NZ.z) < NZ.r * 0.9 && this.world.waterDepth(gx, gz) < 0.2) { B.goal = [gx, gz]; B.goalKind = 'seek'; B.mode = 'idle'; return; }
+      }
+    }
+    if (B.goalKind === 'seek' && B.goal && Math.hypot(B.goal[0] - p.x, B.goal[1] - p.z) >= 6) return;
     if (!B.goal || B.goalKind !== 'wander' || Math.hypot(B.goal[0] - p.x, B.goal[1] - p.z) < 4) {
       if (B.aggr > 0.8 && this.time > 240 && Math.random() < 0.5) { const o = this.tributes.find(x => x !== t && x.alive && x.pos.distanceTo(p) < 160); if (o) { B.goal = [o.pos.x, o.pos.z]; B.goalKind = 'wander'; return; } }
       const n = this.nearestTribute(t).o;
@@ -2060,7 +2112,7 @@ export class Game {
     const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
     const rx = -Math.cos(yaw), rz = Math.sin(yaw), sh = v.climb ? 0.8 : 0.55;
     const lying = v.sleeping && !v.climb;
-    const pivot = tmpV.set(v.pos.x + rx * sh, v.pos.y + (lying ? 0.6 : v.perched ? 1.15 : v.crouch ? 1.25 : v.swim ? 0.5 : 1.62), v.pos.z + rz * sh);
+    const pivot = tmpV.set(v.pos.x + rx * sh, v.pos.y + (lying ? 0.6 : v.perched ? 1.15 : v.crouch ? 1.25 : v.swim ? (v.dive ? 1.0 : 1.5) : 1.62), v.pos.z + rz * sh);
     if (!v.alive) pivot.y = v.pos.y + 0.8;
     let dist = this.camDist;
     for (let d = 0.5; d <= this.camDist; d += 0.25) {
@@ -2073,6 +2125,8 @@ export class Game {
       if (hitT >= 0) dist = Math.max(0.5, (dist + 0.4) * hitT - 0.35);
     }
     cam.position.set(pivot.x - fx * dist, pivot.y - fy * dist, pivot.z - fz * dist);
+    if (!(v.dive && v.alive) && cam.position.y < 0.25 && W.waterDepth(cam.position.x, cam.position.z) > 0) cam.position.y = 0.25;
+    if (v.dive && v.alive && cam.position.y > -0.2) cam.position.y = -0.2;
     // when up a tree, thin out the foliage around the tribute so the view isn't buried in leaves
     U.fadeC.value.set(v.pos.x, v.pos.y + 1, v.pos.z); U.fadeR.value += ((v.climb ? 8 : 0) - U.fadeR.value) * Math.min(1, dt * 4);
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 2.5); const s = this.shake * 0.08; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; }
@@ -2260,7 +2314,29 @@ function sealTexture() {
   for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; x.beginPath(); x.ellipse(128 + Math.cos(a) * 104, 128 + Math.sin(a) * 104, 10, 4, a + Math.PI / 2, 0, Math.PI * 2); x.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-function portraitTexture(t) {
+let PORTRAIT_RT = null;
+function portraitTexture(t, renderer) {
+  // a real render of the tribute's face, shown like the Capitol's projection
+  if (renderer) {
+    try {
+      const S = 256, rt = PORTRAIT_RT || (PORTRAIT_RT = new THREE.WebGLRenderTarget(S, S)); rt.texture.colorSpace = THREE.SRGBColorSpace;
+      const sc = new THREE.Scene(); sc.background = new THREE.Color(0x0b1830);
+      const h = new Humanoid(t.look || {}); h.update(0.016, { speed: 0, grounded: true, pitch: 0 }); sc.add(h.obj);
+      sc.add(new THREE.HemisphereLight(0xcfe0ff, 0x202030, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.4); dl.position.set(0.6, 2.2, 1.6); sc.add(dl);
+      const rl = new THREE.DirectionalLight(0x88aaff, 1.5); rl.position.set(-1, 1.8, -1); sc.add(rl);
+      const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 10); cam.position.set(0, 1.64, 1.05); cam.lookAt(0, 1.6, 0);
+      const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(sc, cam); renderer.setRenderTarget(prev);
+      const px = new Uint8Array(S * S * 4); renderer.readRenderTargetPixels(rt, 0, 0, S, S, px);
+      const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), img = x.createImageData(S, S);
+      for (let y = 0; y < S; y++) img.data.set(px.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
+      const tmp = document.createElement('canvas'); tmp.width = tmp.height = S; tmp.getContext('2d').putImageData(img, 0, 0);
+      x.save(); x.beginPath(); x.arc(128, 120, 100, 0, Math.PI * 2); x.clip(); x.drawImage(tmp, 0, 0);
+      x.globalCompositeOperation = 'soft-light'; x.fillStyle = 'rgba(90,140,255,0.55)'; x.fillRect(0, 0, S, S); x.restore();
+      x.strokeStyle = 'rgba(255,233,168,0.9)'; x.lineWidth = 4; x.beginPath(); x.arc(128, 120, 102, 0, Math.PI * 2); x.stroke();
+      x.fillStyle = 'rgba(255,240,200,0.95)'; x.font = 'bold 22px Georgia, serif'; x.textAlign = 'center'; x.fillText(String(t.name || '').toUpperCase(), 128, 248);
+      h.mesh.geometry.dispose(); const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+    } catch (e) { }
+  }
   const L = t.look || {}, S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
   const g = x.createRadialGradient(128, 110, 10, 128, 128, 128); g.addColorStop(0, 'rgba(70,110,170,0.85)'); g.addColorStop(0.75, 'rgba(20,35,70,0.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   x.fillStyle = g; x.fillRect(0, 0, S, S);
