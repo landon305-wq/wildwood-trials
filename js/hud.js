@@ -85,7 +85,12 @@ export class Hud {
     }
     this.el.fx.style.background = ov; this.el.fx.style.opacity = ov ? 1 : 0;
     const blur = self.alive ? (self.inj.conc > 0 ? 1.6 : 0) + (self.thirst < 12 ? 0.8 : 0) + (self.inj.infect > 0.5 ? 0.6 : 0) : 0;
-    g.app.renderer.domElement.style.filter = blur ? `blur(${blur.toFixed(1)}px)` : (self.inj.poison > 0 && self.alive ? 'saturate(0.6) hue-rotate(20deg)' : '');
+    let filt = blur ? `blur(${blur.toFixed(1)}px)` : (self.inj.poison > 0 && self.alive ? 'saturate(0.6) hue-rotate(20deg)' : '');
+    if (self.alive && self.venom > 0) { const k = Math.min(1, self.venom / 20), tt = performance.now() / 1000; filt += ` hue-rotate(${Math.round(Math.sin(tt * 0.9) * 140 * k)}deg) saturate(${(1 + k).toFixed(2)}) blur(${(Math.abs(Math.sin(tt * 1.7)) * 1.5 * k).toFixed(2)}px)`; }
+    g.app.renderer.domElement.style.filter = filt;
+    // lock-on marker over the target
+    const lm = document.getElementById('lockMark');
+    if (lm) { if (g.lock && g.lock.alive) { const v = g.lock.pos.clone().setY(g.lock.pos.y + (g.lock.isMutt ? 1.3 : 2.1)).project(g.camera); lm.style.display = v.z < 1 ? 'block' : 'none'; lm.style.left = ((v.x + 1) / 2 * innerWidth) + 'px'; lm.style.top = ((1 - v.y) / 2 * innerHeight) + 'px'; } else lm.style.display = 'none'; }
     // compass
     const hd = this.heading(g.camYaw) * 180 / Math.PI, w = this.el.strip.parentElement.clientWidth;
     this.el.strip.style.transform = `translateX(${w / 2 - ((hd + 360) % 360 + 360) / 15 * 30 - 15}px)`;

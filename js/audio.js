@@ -388,6 +388,19 @@ export class AudioEngine {
     }
     for (const [at, n, dur] of MEL) { this.horn(mtof(n), t0 + at * spb, dur * spb, 0.1); this.horn(mtof(n - 12), t0 + at * spb, dur * spb, 0.05); }
   }
+  // a slow, solemn anthem played while the fallen are shown in the sky
+  anthem(dur) {
+    const ctx = this.ctx; if (!ctx) return;
+    if (this.playCustom('anthem', { gain: 1, pan: 0 })) return;
+    const t0 = ctx.currentTime + 0.5, spb = 60 / 54, MEL = [62, 65, 69, 67, 65, 64, 62, 60, 62, 65, 64, 62];
+    const n = Math.max(6, Math.min(MEL.length * 2, Math.round(dur / spb)));
+    const out = this.music; const save = this.music.gain.value;
+    for (let k = 0; k < n; k++) {
+      const m = MEL[k % MEL.length], t = t0 + k * spb;
+      this.horn(mtof(m), t, spb * 0.95, 0.09); this.horn(mtof(m - 12), t, spb * 0.95, 0.05);
+      if (k % 4 === 0) { this.pad(mtof(m - 12), t, spb * 4, 0.05); this.pad(mtof(m - 5), t, spb * 4, 0.04); this.taiko(t, 0.5); }
+    }
+  }
   howl(pos) {
     const ctx = this.ctx; if (!ctx) return;
     const sp = this.spatial(pos, 260); if (!sp) return;
@@ -402,7 +415,7 @@ export class AudioEngine {
   play(name, pos = null, vol = 1) {
     const ctx = this.ctx; if (!ctx) return;
     const global = ['cannon', 'gong', 'thud', 'bell'].includes(name);
-    const sp = this.spatial(pos, global ? 1e9 : { bow: 80, bark: 110, caw: 90, howl: 200, growl: 60, mutt_approach: 90 }[name] || 55); if (!sp) return;
+    const sp = this.spatial(pos, global ? 1e9 : { bow: 80, bark: 110, caw: 90, howl: 200, growl: 60, mutt_approach: 90, buzz: 40 }[name] || 55); if (!sp) return;
     if (global) { sp.gain = 1; sp.pan = 0; }
     sp.gain *= vol;
     if (name !== 'cannon' && this.playCustom(name, sp)) return;
@@ -446,6 +459,7 @@ export class AudioEngine {
       case 'dunk': this.noise(t, 0.5, 'bandpass', 900, 0.5, o, 0.8, 300); for (let i = 0; i < 5; i++) this.tone(t + 0.15 + i * 0.09, 'sine', 300 + Math.random() * 300, 700, 0.06, 0.15, o); break;
       case 'gasp': this.noise(t, 0.35, 'bandpass', 1400, 0.3, o, 1.2, 700); break;
       case 'ping': this.tone(t, 'sine', 1480, 1420, 0.5, 0.18, o); this.tone(t + 0.18, 'sine', 1480, 1420, 0.6, 0.07, o); o.connect(this.verbIn); break;
+      case 'buzz': for (const f of [210, 216, 431]) this.tone(t, 'sawtooth', f, f * 1.02, 1.1, 0.05, o); this.noise(t, 1.1, 'bandpass', 900, 0.08, o, 3); break;
       case 'armor': this.tone(t, 'square', 420, 300, 0.08, 0.15, o); this.noise(t, 0.08, 'bandpass', 2500, 0.3, o, 2); break;
       case 'climb': this.noise(t, 0.12, 'bandpass', 900, 0.15, o, 1.2); break;
       case 'ignite': this.noise(t, 0.6, 'bandpass', 600, 0.3, o, 0.8, 2000); break;

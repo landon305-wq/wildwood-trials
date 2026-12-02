@@ -81,6 +81,7 @@ input[type=range]{accent-color:var(--gold);width:180px}
 #crosshair i:nth-child(4){width:7px;height:2px;left:6px;top:-1px}
 #hitmark{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px;opacity:0;background:
  linear-gradient(45deg,transparent 45%,#fff 45%,#fff 55%,transparent 55%),linear-gradient(-45deg,transparent 45%,#fff 45%,#fff 55%,transparent 55%);transition:opacity .15s}
+#lockMark{position:absolute;display:none;width:16px;height:16px;margin:-8px;border:2px solid #ff5a3a;transform:rotate(45deg);box-shadow:0 0 6px rgba(255,90,58,.8)}
 #hitmark.show{opacity:1}
 #hitmark.kill{filter:drop-shadow(0 0 4px red) sepia(1) saturate(8) hue-rotate(-40deg)}
 #compass{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:min(440px,70vw);height:26px;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 20%,#000 80%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 20%,#000 80%,transparent)}

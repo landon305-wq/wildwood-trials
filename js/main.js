@@ -142,6 +142,8 @@ const howToHtml = `<h2>How to Play</h2>
 <kbd>Mouse</kbd><span>Look around (click the game to capture the mouse)</span>
 <kbd>Left click</kbd><span>Tap: quick attack (varies each swing). Hold &amp; release: power attack that breaks blocks. Bows: hold to draw</span>
 <kbd>Right click</kbd><span>Block (melee or fists). Block right as a hit lands to <b>parry</b> and stagger the attacker. Aims ranged weapons</span>
+<kbd>L / middle mouse</kbd><span>Lock on to the tribute or mutt you're facing; the camera keeps them in view</span>
+<kbd>Combos</kbd><span>Click again as a swing lands to chain up to 3 hits; the third is a heavy finisher. Attack while sprinting for a lunging strike</span>
 <kbd>V</kbd><span>Grab and throw an enemy to the ground. Goes straight through a block; downed enemies take extra damage</span>
 <kbd>1–5 / Wheel</kbd><span>Switch weapon</span>
 <kbd>R</kbd><span>Hold to aim a throw with your knife, hatchet, spear or trident (longer = stronger), release to throw. Click to use them in melee</span>

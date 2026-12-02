@@ -16,6 +16,8 @@ A third-person survival arena game that runs in the browser. 24 tributes (player
 - **Sleep & tree climbing:** a Rest stat that you restore by sleeping. Climb trees to perch out of reach of mutts and shoot from above. Others can climb up after you or chop and shake the trunk until you fall.
 - **Water combat:** fight while swimming (no bows or blocking), dive under to dodge arrows while watching your Breath, and grab swimmers to hold them under.
 - **Custom sounds:** drop audio files into `sounds/` and list them in `sounds/sounds.json` to replace any built-in sound.
+- **Combat feel:** hit-stop and camera shake on contact, 3-hit combos with animation canceling and buffered input, sprint lunges, finishing blows on downed tributes, lock-on targeting (L / middle mouse); attack sounds only play when a hit lands.
+- **From the books and films:** the fallen projected in the night sky with an anthem, mud camouflage at riverbanks, and stinger nests in the trees that you can drop on enemies (dive into water to escape the swarm).
 - **Combat:** quick attacks with several variations per weapon, hold-to-charge power attacks that break guards, blocking with timed parries that stagger the attacker, dodge rolls with i-frames, grabs that throw enemies to the ground, hold-to-aim weapon throws, and flinch/knockdown reactions.
 - **Audio-first:** almost no on-screen text during matches (you can turn it on in Settings). Events are heard instead: crows, howls, barking mutts, feast bells, cannons.
 - **Body armor:** leather armor, scale mail and iron helmets that show on your character and wear down as they absorb hits.

@@ -225,6 +225,10 @@ export class Humanoid {
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ alphaMap: blobTex(), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.blob.rotation.x = -Math.PI / 2; this.blob.position.y = 0.03; this.blob.renderOrder = 1; this.obj.add(this.blob);
   }
+  setCamo(on) {
+    if (this.camoOn === on) return; this.camoOn = on;
+    for (const m of this.mats) if (m.color) m.color.set(on ? 0x8a7a58 : 0xffffff);
+  }
   setArmor(body, helmet) {
     if (this.armorKey === `${body}|${helmet}`) return;
     this.armorKey = `${body}|${helmet}`;
