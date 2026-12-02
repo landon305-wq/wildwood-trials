@@ -4,6 +4,7 @@ import { buildWeaponMesh, WEAPONS } from './weapons.js';
 import { clamp, lerp } from './noise.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _Z = new THREE.Vector3(0, 0, 1), _Y = new THREE.Vector3(0, 1, 0), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
 const PI = Math.PI;
 
 export const SKIN_TONES = ['#f1c9a5', '#e0ac7e', '#c68a5a', '#a86b3d', '#7d4a26', '#55331a'];
@@ -187,8 +188,11 @@ export class Humanoid {
     this.nock = buildWeaponMesh('arrowProj'); this.nock.visible = false; this.obj.add(this.nock);
     this.quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x5a3a20, roughness: 0.9 }));
     this.quiver.position.set(-0.1, 0.05, -0.17); this.quiver.rotation.z = 0.35; this.quiver.visible = false; bones.chest.add(this.quiver);
-    this.phase = 0; this.t = 0; this.weapon = null; this.flash = 0;
+    this.phase = 0; this.t = Math.random() * 20; this.weapon = null; this.flash = 0; this.idle = 0;
     this.cur = {}; for (const n in bones) this.cur[n] = [0, 0, 0];
+    // soft contact shadow so tributes feel grounded
+    this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ alphaMap: blobTex(), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2 }));
+    this.blob.rotation.x = -Math.PI / 2; this.blob.position.y = 0.03; this.blob.renderOrder = 1; this.obj.add(this.blob);
   }
   setArmor(body, helmet) {
     if (this.armorKey === `${body}|${helmet}`) return;
@@ -381,6 +385,16 @@ export class Humanoid {
       T.shL[0] = -2.85 + k; T.shR[0] = -2.85 - k; T.shL[2] = 0.35; T.shR[2] = -0.35; T.elL[0] = -0.35; T.elR[0] = -0.35;
       T.spine[0] = -0.12; T.chest[0] = -0.08; T.head[0] = -0.3; hipY = 0.98;
     }
+    // idle life: glance around, shift weight
+    const still = sp < 0.2 && !a && !s.aiming && !s.block && !s.climb && !s.perch && !s.sleep && !s.dead && !s.swim && !s.knock && !s.victory && !s.channel;
+    this.idle += ((still ? 1 : 0) - this.idle) * Math.min(1, dt * 1.5);
+    if (this.idle > 0.01) {
+      const k = this.idle, lt = this.t;
+      T.head[1] += (Math.sin(lt * 0.37) * 0.45 + Math.sin(lt * 1.3) * 0.08) * k; T.neck[1] += Math.sin(lt * 0.37) * 0.15 * k;
+      T.hips[2] += Math.sin(lt * 0.42) * 0.035 * k; T.spine[2] -= Math.sin(lt * 0.42) * 0.03 * k;
+      T.knL[0] += Math.max(0, Math.sin(lt * 0.42)) * 0.12 * k; T.knR[0] += Math.max(0, -Math.sin(lt * 0.42)) * 0.12 * k;
+      if (!this.weaponType || this.weaponType === 'fists') { T.shL[2] += 0.05 * k; T.shR[2] -= 0.05 * k; }
+    }
     // aim pitch for chest/head
     if (!s.dead && !s.sleep) { T.chest[0] += -pitch * 0.25; T.head[0] += -pitch * 0.35; }
     // death
@@ -397,6 +411,20 @@ export class Humanoid {
     } else if (s.sleep && !s.perch) {
       b.root.rotation.x = 0; b.root.rotation.z += (Math.PI / 2 - b.root.rotation.z) * Math.min(1, dt * 4); b.root.position.y = 0.17; b.root.position.x = 0.0;
     } else { b.root.rotation.x *= 1 - Math.min(1, dt * 7); b.root.rotation.z *= 0.8; b.root.position.y *= 0.85; }
+    // while aiming a throw, hold the weapon like a javelin: pointing forward and slightly up
+    if (s.throwAim) {
+      this.obj.updateMatrixWorld(true);
+      const pq = this.gripR.parent.getWorldQuaternion(_q1), oq = this.obj.getWorldQuaternion(_q2);
+      _q3.setFromUnitVectors(_Y, _v3.set(0, 0.25, 1).normalize().applyQuaternion(oq));
+      this.gripR.quaternion.copy(pq.invert().multiply(_q3)); this.gripJav = true;
+    } else if (this.gripJav) { this.gripR.rotation.set(PI / 2, 0, 0); this.gripJav = false; }
+    // nocked arrow runs from the drawing hand through the bow hand
+    if (this.nock.visible) {
+      this.obj.updateMatrixWorld(true);
+      const hl = b.haL.getWorldPosition(_v1), hr = b.haR.getWorldPosition(_v2); this.obj.worldToLocal(hl); this.obj.worldToLocal(hr);
+      _v3.subVectors(hl, hr); const len = _v3.length(); _v3.normalize();
+      this.nock.quaternion.setFromUnitVectors(_Z, _v3); this.nock.position.copy(hr).addScaledVector(_v3, Math.max(0.3, len - 0.3));
+    }
     // weapon swing alignment for one-handed bows held in left hand
     if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); for (const m of this.mats) m.emissive.setRGB(this.flash * 0.6, 0, 0); }
   }
@@ -523,4 +551,13 @@ export class Bird {
     this.body.position.y = Math.sin(this.t * 15) * 0.03;
     if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); for (const mm of this.mats) mm.emissive.setRGB(this.flash * 0.6, 0, 0); }
   }
+}
+
+let BLOB_TEX = null;
+function blobTex() {
+  if (BLOB_TEX) return BLOB_TEX;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  BLOB_TEX = new THREE.CanvasTexture(c); BLOB_TEX.format = THREE.RGBAFormat; return BLOB_TEX;
 }

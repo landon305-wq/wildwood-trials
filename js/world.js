@@ -497,7 +497,7 @@ export class World {
     }
     // a few boulders near the cornucopia for cover
     for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + 0.3, d = 52 + r() * 18, x = Math.cos(a) * d, z = Math.sin(a) * d, s = 1.6 + r() * 1.4, h = this.heightAt(x, z);
+      const a = (i / 10) * Math.PI * 2 + 0.3, d = 62 + r() * 18, x = Math.cos(a) * d, z = Math.sin(a) * d, s = 1.6 + r() * 1.4, h = this.heightAt(x, z);
       rocks.push({ x, y: h - s * 0.2, z, s, sy: s * 0.8, sx: s, sz: s * 1.1, ry: r() * 6.3, c: [0.9, 0.9, 0.88] });
       this.addCollider(x, z, s * 0.9, h + s * 0.8);
     }
@@ -639,12 +639,13 @@ export class World {
     const pts = [[0, 0, 0], [5, 0.1, 0.4], [10, 0.6, 1.2], [14.5, 1.8, 1.6], [17.5, 3.6, 1.2], [18.2, 5.6, 0.2], [17, 6.6, -0.8], [15.6, 6.0, -1.0]].map(p => new THREE.Vector3(...p));
     const curve = new THREE.CatmullRomCurve3(pts);
     const SEG = 90, RAD = 40, frames = curve.computeFrenetFrames(SEG, false);
-    const pos = [], idx = [];
+    const pos = [], idx = [], uvs = [];
     const rad = (t) => (4.4 * Math.pow(1 - t, 1.5) + 0.1) * (1 + 0.035 * Math.pow(Math.abs(Math.sin(t * Math.PI * 13)), 8));
     for (let i = 0; i <= SEG; i++) {
       const t = i / SEG, P = curve.getPointAt(t), Nn = frames.normals[i], B = frames.binormals[i], R = rad(t);
       for (let j = 0; j <= RAD; j++) {
         const v = j / RAD * Math.PI * 2, cx = Math.cos(v), sx = Math.sin(v);
+        uvs.push(j / RAD, i / SEG);
         pos.push(P.x + R * (cx * Nn.x + sx * B.x), P.y + R * (cx * Nn.y + sx * B.y) + Math.max(R, rad(0) * (1 - t * 1.6)), P.z + R * (cx * Nn.z + sx * B.z));
       }
     }
@@ -653,8 +654,9 @@ export class World {
       idx.push(a, b, a + 1, b, b + 1, a + 1);
     }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
-    const gold = new THREE.MeshStandardMaterial({ color: 0xc9a13a, metalness: 1, roughness: 0.3, side: THREE.DoubleSide, envMap: this.envTex, envMapIntensity: 1.2 });
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+    const gt = goldTextures();
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.32, side: THREE.DoubleSide, envMap: this.envTex, envMapIntensity: 1.25, map: gt.color, bumpMap: gt.bump, bumpScale: 2.2, roughnessMap: gt.rough });
     const horn = new THREE.Mesh(geo, gold);
     horn.castShadow = horn.receiveShadow = true;
     horn.position.set(-6, this.heightAt(0, 0) - 0.4, 0);
@@ -672,10 +674,11 @@ export class World {
     this.plates = [];
     const plateMat = new THREE.MeshStandardMaterial({ color: 0x6f767c, metalness: 0.9, roughness: 0.35, envMap: this.envTex });
     const plateGeo = new THREE.CylinderGeometry(0.8, 0.9, 0.18, 32);
+    const mouthX = -6;
     for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2, x = Math.cos(a) * 27, z = Math.sin(a) * 27, h = this.heightAt(x, z);
+      const a = Math.PI + (i / 23 - 0.5) * (Math.PI * 2 / 3), x = mouthX + Math.cos(a) * 44, z = Math.sin(a) * 44, h = this.heightAt(x, z);
       const pl = new THREE.Mesh(plateGeo, plateMat); pl.position.set(x, h + 0.05, z); pl.receiveShadow = true; pl.castShadow = true;
-      this.scene.add(pl); this.plates.push({ x, z, y: h + 0.14, yaw: Math.atan2(-x, -z) });
+      this.scene.add(pl); this.plates.push({ x, z, y: h + 0.14, yaw: Math.atan2(mouthX - x, -z) });
     }
     // crates & barrels around the horn (cover)
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x8a6239, roughness: 0.85 });
@@ -881,4 +884,38 @@ function makeDetailTexture() {
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.NoColorSpace;
   return tex;
+}
+
+// Hammered, engraved gold for the Cornucopia: colour with darker patina in the grooves, a bump map and roughness variation
+function goldTextures() {
+  const S = 512, mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+  const cb = mk(), cc = mk(), cr = mk(), b = cb.getContext('2d'), col = cc.getContext('2d'), ro = cr.getContext('2d');
+  const r = rng(4711);
+  b.fillStyle = '#808080'; b.fillRect(0, 0, S, S);
+  // hammer dimples
+  for (let i = 0; i < 2600; i++) {
+    const x = r() * S, y = r() * S, rad = 3 + r() * 9, g = b.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, 'rgba(40,40,40,0.35)'); g.addColorStop(0.7, 'rgba(150,150,150,0.15)'); g.addColorStop(1, 'rgba(128,128,128,0)');
+    b.fillStyle = g; b.beginPath(); b.arc(x, y, rad, 0, Math.PI * 2); b.fill();
+  }
+  // engraved ring grooves and a vine band
+  b.strokeStyle = 'rgba(20,20,20,0.8)';
+  for (let k = 0; k < 4; k++) { const y = (k + 0.5) * S / 4; b.lineWidth = 5; b.beginPath(); b.moveTo(0, y); b.lineTo(S, y); b.stroke(); b.lineWidth = 2; b.beginPath(); b.moveTo(0, y + 10); b.lineTo(S, y + 10); b.stroke(); }
+  b.lineWidth = 2.5;
+  for (let k = 0; k < 4; k++) {
+    const y0 = (k + 0.5) * S / 4 + 38; b.beginPath();
+    for (let x = 0; x <= S; x += 4) { const y = y0 + Math.sin(x / S * Math.PI * 8) * 12; x ? b.lineTo(x, y) : b.moveTo(x, y); } b.stroke();
+    for (let x = 16; x < S; x += 32) { const y = y0 + Math.sin(x / S * Math.PI * 8) * 12; b.beginPath(); b.ellipse(x + 6, y - 7, 7, 3.5, -0.6, 0, Math.PI * 2); b.stroke(); }
+  }
+  // colour: gold with darker patina where the bump is low
+  const bd = b.getImageData(0, 0, S, S).data, ci = col.createImageData(S, S), ri = ro.createImageData(S, S);
+  for (let i = 0; i < S * S; i++) {
+    const h = bd[i * 4] / 255, n = r();
+    const k = Math.min(1, Math.max(0, 0.55 + (h - 0.5) * 1.6 + (n - 0.5) * 0.08));
+    ci.data[i * 4] = 140 + 115 * k; ci.data[i * 4 + 1] = 100 + 105 * k; ci.data[i * 4 + 2] = 45 + 60 * k; ci.data[i * 4 + 3] = 255;
+    const rv = 120 + (1 - k) * 110 + (n - 0.5) * 30; ri.data[i * 4] = ri.data[i * 4 + 1] = ri.data[i * 4 + 2] = rv; ri.data[i * 4 + 3] = 255;
+  }
+  col.putImageData(ci, 0, 0); ro.putImageData(ri, 0, 0);
+  const t = (c, srgbSpace) => { const x = new THREE.CanvasTexture(c); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(5, 8); x.anisotropy = 8; x.colorSpace = srgbSpace ? THREE.SRGBColorSpace : THREE.NoColorSpace; return x; };
+  return { bump: t(cb, false), color: t(cc, true), rough: t(cr, false) };
 }

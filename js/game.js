@@ -4,13 +4,14 @@ import { WEAPONS, CONSUMABLES, ARMOR, itemLabel, rollWeapon, ammoFor, rollSupply
 import { U } from './world.js';
 import { rng, clamp, lerp, angDiff } from './noise.js';
 import { Hud } from './hud.js';
+import { AmbientLife } from './life.js';
 
 const DIFF = {
   easy: { acc: 0.11, react: 0.8, aggr: 0.6, block: 0.08, sight: 0.75 },
   normal: { acc: 0.055, react: 0.45, aggr: 1.0, block: 0.28, sight: 1 },
   hard: { acc: 0.028, react: 0.22, aggr: 1.3, block: 0.5, sight: 1.2 },
 };
-const MUTT_WAVES = [{ t: 260, n: 4 }, { t: 470, n: 5 }, { t: 680, n: 6 }, { t: 880, n: 7 }, { t: 1060, n: 8 }, { t: 1220, n: 9 }];
+const MUTT_WAVES = []; // mutts only hunt tributes outside the safe zone
 const FOG_EVENT = { t: 560, r: 75, dur: 120 };
 const FEAST = { announce: 500, t: 530 };
 const DAY_LEN = 540, START_TOD = 0.3;
@@ -78,6 +79,12 @@ export class Game {
     for (let i = 0; i < 14; i++) this.spawnAnimal('boar', rr);
     if (this.isHost) this.spawnInitialLoot();
     this.buildZone(opts.seed);
+    this.life = new AmbientLife(this.group, this.world);
+    { // pillar of golden light over the Cornucopia while the feast is on
+      const pg = new THREE.CylinderGeometry(2.2, 3.2, 160, 32, 1, true); pg.translate(0, 80, 0);
+      this.feastPillar = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+      this.feastPillar.position.set(-4, this.world.heightAt(-4, 0), 0); this.feastPillar.visible = false; this.group.add(this.feastPillar);
+    }
     this.hud = new Hud(this);
     this.bindInput();
     if (this.net && this.net.peer) this.bindNet();
@@ -89,7 +96,7 @@ export class Game {
   isSim(t) { return this.isHost ? t.owner === 'host' : t.id === this.myId; }
   aliveCount() { let n = 0; for (const t of this.tributes) if (t.alive) n++; return n; }
   tod() { return START_TOD + Math.max(0, this.time) / DAY_LEN; }
-  isoLimit() { return isoLimit(this.time, this.aliveCount()); }
+  isoLimit() { return 1e9; } // isolation herders retired: the safe zone does this job now
   nearestTribute(t) { let best = null, bd = 1e9; for (const o of this.tributes) { if (o === t || !o.alive) continue; const d = o.pos.distanceTo(t.pos); if (d < bd) { bd = d; best = o; } } return { o: best, d: bd }; }
   viewTarget() { return this.spectating || this.me; }
   newBrain(t) {
@@ -210,6 +217,8 @@ export class Game {
     if (wasCountdown && this.phase === 'play') { this.audio.cannon(); this.shake = Math.max(this.shake, 0.7); this.hud.announce('The Trials have begun', 'Only one walks out of the Wildwood.', 5); }
     U.time.value += dt;
     this.updateZone(dt);
+    { const f = this.time - FEAST.t, on = f > -30 && f < 120; this.feastPillar.visible = on;
+      if (on) this.feastPillar.material.opacity = (f < 0 ? 0.12 : 0.35) * (0.8 + 0.2 * Math.sin(U.time.value * 2)) * Math.min(1, (120 - f) / 20); }
     if (this.isHost && this.phase === 'play') this.hostEvents(dt);
     const pc = this.playerControl(dt);
     for (const t of this.tributes) {
@@ -235,6 +244,7 @@ export class Game {
     this.world.setTime(tod % 1, this.viewTarget().pos);
     this.world.update(dt, this.camera.position);
     this.audio.day = this.world.dayFactor;
+    this.life.update(dt, this.camera.position, this.world.dayFactor);
     this.audio.listener.x = this.camera.position.x; this.audio.listener.z = this.camera.position.z; this.audio.listener.yaw = this.camYaw;
     this.hud.update(dt);
     this.netTick(dt);
@@ -492,10 +502,10 @@ export class Game {
     else if (idx >= 0 && !(t.action && t.inv.sel === idx)) { const sel = W[t.inv.sel]; W.splice(idx, 1); t.inv.sel = Math.max(0, W.indexOf(sel)); }
   }
   autoPickup(t) {
-    const need = new Set(t.inv.w.map(w => WEAPONS[w.t].ammo).filter(Boolean));
-    if (!need.size) return;
+    if (t.climb) return;
     for (const i of this.items.values()) {
-      if (i.it.k !== 'a' || !need.has(i.it.t) || Math.hypot(i.pos.x - t.pos.x, i.pos.z - t.pos.z) > 1.7 || Math.abs(i.pos.y - t.pos.y) > 2) continue;
+      if (!['c', 'p', 'a'].includes(i.it.k)) continue; // food, water, medicine, packs, ammo
+      if (Math.hypot(i.pos.x - t.pos.x, i.pos.z - t.pos.z) > 1.7 || Math.abs(i.pos.y - t.pos.y) > 2) continue;
       if (this.isHost) this.hostPickup(t, i.id);
       else if (!i.req || this.time - i.req > 1) { i.req = this.time; this.net?.toHost({ type: 'pick', id: i.id }); }
     }
@@ -1111,6 +1121,7 @@ export class Game {
     m.setWeapon(t.weapon.t);
     if (sim) m.setArmor(t.armor.body?.t || '', !!t.armor.head); else m.setArmor(R.armor || '', !!R.helmet);
     m.obj.position.copy(t.pos); m.obj.rotation.y = t.yaw;
+    m.blob.visible = t.alive && !t.swim; m.blob.position.y = this.world.heightAt(t.pos.x, t.pos.z) - t.pos.y + 0.03;
     const climbing = sim ? !!(t.climb && !t.climb.perched) : !!(R.flags & 512), perched = sim ? t.perched : !!(R.flags & 1024);
     const sp = climbing || perched ? 0 : Math.hypot(t.vel.x, t.vel.z);
     const a = sim ? t.action : (R.anim ? { anim: R.anim, t: R.at } : null);

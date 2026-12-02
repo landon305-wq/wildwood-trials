@@ -10,7 +10,8 @@ A third-person survival arena game that runs in the browser. 24 tributes (player
 - **Survival systems:** health, stamina, hunger and thirst, plus injuries: bleeding, infection, broken legs, arm wounds, concussion, poison and burns.
 - **16 melee and ranged weapons** (no guns): knife, throwing knives, machete, longsword, sickle, hatchet, battle axe, spear, trident, spiked mace, club, hunting bow, longbow, crossbow, slingshot, blowgun. Head hits, backstabs, blocking, and throwable weapons. Arrows can be recovered.
 - **Shrinking safe zone:** a glowing wall closes in six times, moving each time. Outside it, mutts hunt you, even up a tree: diving crow flocks, wolves that leap at climbers, unkillable poison wisps and big pale hunters. The longer you stay out, the faster they come.
-- **Isolation herders.** Stray too far from every other tribute *and* the Cornucopia and crows start cawing around you. Then a **herder mutt** hunts you down, driving you back toward them. You can kill it, but it's risky. Mutt packs, toxic fog, a feast at the Cornucopia, and sponsor parachute drops also push players together.
+- **Mutts only hunt outside the safe zone** and retreat the moment you step back in.
+- **(Retired) isolation herders.** Stray too far from every other tribute *and* the Cornucopia and crows start cawing around you. Then a **herder mutt** hunts you down, driving you back toward them. You can kill it, but it's risky. Mutt packs, toxic fog, a feast at the Cornucopia, and sponsor parachute drops also push players together.
 - **Hunting & camping:** rabbits, deer and boars (which fight back). Butcher kills for meat and cook it at a campfire you build.
 - **Sleep & tree climbing:** a Rest stat that you restore by sleeping. Climb trees to perch out of reach of mutts and shoot from above. Others can climb up after you or chop and shake the trunk until you fall.
 - **Water combat:** fight while swimming (no bows or blocking), dive under to dodge arrows while watching your Breath, and grab swimmers to hold them under.
@@ -19,7 +20,8 @@ A third-person survival arena game that runs in the browser. 24 tributes (player
 - **Audio-first:** almost no on-screen text during matches (you can turn it on in Settings). Events are heard instead: crows, howls, barking mutts, feast bells, cannons.
 - **Body armor:** leather armor, scale mail and iron helmets that show on your character and wear down as they absorb hits.
 - **Voices:** tributes grunt, cry out when hit, and scream when badly hurt. Everyone nearby can hear it, and bots come to investigate.
-- **All loot starts at the Cornucopia;** there are no supply crates in the woods.
+- **All loot starts at the Cornucopia;** there are no supply crates in the woods. Tributes start on an arc of plates facing its mouth, and every match has a feast marked by a pillar of golden light. Food, water, medicine and ammo are picked up automatically; weapons and armor use E.
+- **Living world:** butterflies, fireflies, circling birds, drifting leaves, contact shadows and idle animations.
 - **Private lobbies:** host a game, share the 5-letter code, and friends join peer-to-peer (WebRTC via PeerJS). If someone disconnects, a bot takes over their tribute.
 - **Procedural soundtrack and sound effects,** synthesized live with the Web Audio API.
 
