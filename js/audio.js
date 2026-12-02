@@ -62,10 +62,10 @@ export class AudioEngine {
     return env;
   }
   trimBuf(buf) {
-    const win = Math.floor(buf.sampleRate * 0.01), env = this.envelope(buf, win), peak = Math.max(...env), thr = peak * 0.06;
+    const win = Math.floor(buf.sampleRate * 0.01), env = this.envelope(buf, win), peak = Math.max(...env), thr = peak * 0.015; // gentle: never clip quiet last words
     let a = env.findIndex(v => v > thr), b = env.length - 1; while (b > a && env[b] < thr) b--;
     if (a < 0) return buf;
-    a = Math.max(0, a - 2); b = Math.min(env.length - 1, b + 8);
+    a = Math.max(0, a - 4); b = Math.min(env.length - 1, b + 35);
     return this.sliceBuf(buf, a * win / buf.sampleRate, (b - a + 1) * win / buf.sampleRate);
   }
   splitBuf(buf, maxDur) {
@@ -84,7 +84,7 @@ export class AudioEngine {
   }
   finishBuf(buf, gain) {
     let peak = 0; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i])); }
-    const k = peak > 0 ? 0.85 / peak * gain : 1, fi = Math.min(buf.length, Math.floor(buf.sampleRate * 0.005)), fo = Math.min(buf.length, Math.floor(buf.sampleRate * 0.06));
+    const k = peak > 0 ? 0.85 / peak * gain : 1, fi = Math.min(buf.length, Math.floor(buf.sampleRate * 0.005)), fo = Math.min(buf.length, Math.floor(buf.sampleRate * (buf.duration > 2 ? 0.25 : 0.06)));
     for (let c = 0; c < buf.numberOfChannels; c++) {
       const d = buf.getChannelData(c);
       for (let i = 0; i < d.length; i++) { let g = k; if (i < fi) g *= i / fi; if (i > d.length - fo) g *= (d.length - i) / fo; d[i] *= g; }
@@ -94,7 +94,7 @@ export class AudioEngine {
     const l = this.custom && this.custom[key]; if (!l || !l.length || !sp) return false;
     const buf = l[Math.floor(Math.random() * l.length)];
     const src = this.ctx.createBufferSource(); src.buffer = buf;
-    src.playbackRate.value = rate * (buf.rate || 1) * (0.96 + Math.random() * 0.08);
+    src.playbackRate.value = rate * (buf.rate || 1) * (buf.duration > 2.5 ? 1 : 0.96 + Math.random() * 0.08); // long recorded lines play exactly as recorded
     src.connect(this.out({ gain: sp.gain * vol, pan: sp.pan })); src.start(); return true;
   }
   impulse(sec, decay) {

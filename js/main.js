@@ -195,6 +195,7 @@ function customize() {
   const sw = (key, list) => `<div class="swatches" data-key="${key}">${list.map(c => `<button class="swatch ${L[key] === c ? 'on' : ''}" style="background:${c}" data-v="${c}" aria-label="${c}"></button>`).join('')}</div>`;
   panel(`<h2>Customize Tribute</h2>
   <div class="row"><label>Name</label><input type="text" id="cName" maxlength="16" value="${escAttr(s.name)}"></div>
+  <div class="row"><label>Build</label><div class="chips" data-key="body"><button class="chip ${L.body !== 'f' ? 'on' : ''}" data-v="m">Broad</button><button class="chip ${L.body === 'f' ? 'on' : ''}" data-v="f">Slim</button></div></div>
   <div class="row"><label>Skin</label>${sw('skin', SKIN_TONES)}</div>
   <div class="row"><label>Hair color</label>${sw('hair', HAIR_COLORS)}</div>
   <div class="row"><label>Hair style</label><div class="chips" data-key="style">${HAIR_STYLES.map(h => `<button class="chip ${L.style === h ? 'on' : ''}" data-v="${h}">${h}</button>`).join('')}</div></div>

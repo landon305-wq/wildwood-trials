@@ -14,7 +14,8 @@ export const HAIR_STYLES = ['short', 'long', 'ponytail', 'buzz', 'braid'];
 
 export function randomLook(r = Math.random) {
   const pick = (a) => a[Math.floor(r() * a.length)];
-  return { skin: pick(SKIN_TONES), hair: pick(HAIR_COLORS), shirt: pick(OUTFIT_COLORS), pants: pick(['#3b3326', '#2a2e33', '#4a3b2a', '#30362b', '#232323']), style: pick(HAIR_STYLES), sleeves: r() < 0.6 };
+  const body = r() < 0.5 ? 'f' : 'm';
+  return { skin: pick(SKIN_TONES), hair: pick(HAIR_COLORS), shirt: pick(OUTFIT_COLORS), pants: pick(['#3b3326', '#2a2e33', '#4a3b2a', '#30362b', '#232323']), style: body === 'f' ? pick(['long', 'ponytail', 'braid', 'short']) : pick(['short', 'buzz', 'short', 'long', 'ponytail']), sleeves: r() < 0.6, body };
 }
 
 const BONES = [
@@ -25,6 +26,86 @@ const BONES = [
   ['thL', 'hips', [0.1, -0.05, 0]], ['knL', 'thL', [0, -0.43, 0]], ['ftL', 'knL', [0, -0.43, 0]],
   ['thR', 'hips', [-0.1, -0.05, 0]], ['knR', 'thR', [0, -0.43, 0]], ['ftR', 'knR', [0, -0.43, 0]],
 ];
+
+
+// ---------- smooth skinned body: lofted cross-sections with blended joint weights (no rigid capsules) ----------
+const BI = {}; BONES.forEach(([n], i) => BI[n] = i);
+const sstep = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+// weight between an upper and lower bone around joint height yj
+const joint = (yj, top, bot, w = 0.05) => (y) => { const t = sstep(yj + w, yj - w, y); return t <= 0 ? [[top, 1]] : t >= 1 ? [[bot, 1]] : [[top, 1 - t], [bot, t]]; };
+// rings: [y, rx, rz, cz] listed top to bottom; wf(x, y) -> [[bone, w], ...]; deform(x, y, z, a) -> [dx, dz]
+function loft(cx, rings, wf, seg = 24, deform = null) {
+  const pos = [], uv = [], si = [], sw = [], idx = [];
+  rings.forEach(([y, rx, rz, cz = 0], i) => {
+    for (let j = 0; j < seg; j++) {
+      const a = j / seg * PI * 2; let x = cx + rx * Math.sin(a), z = cz + rz * Math.cos(a);
+      if (deform) { const d = deform(x, y, z, a); x += d[0]; z += d[1]; }
+      pos.push(x, y, z); uv.push(j / seg, i / (rings.length - 1));
+      const w = wf(x, y); si.push(BI[w[0][0]], w[1] ? BI[w[1][0]] : 0, 0, 0); sw.push(w[0][1], w[1] ? w[1][1] : 0, 0, 0);
+    }
+  });
+  for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < seg; j++) {
+    const a = i * seg + j, b = i * seg + (j + 1) % seg, c = (i + 1) * seg + j, d = (i + 1) * seg + (j + 1) % seg;
+    idx.push(a, c, d, a, d, b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  g.userData.preSkinned = true;
+  return g;
+}
+// anatomical body parts; F = 0 broad build .. 1 slim/curvy build
+function bodyLofts(L, F, colors) {
+  const { shirt, pants, skin, boot } = colors, out = [];
+  const gauss = (x, y, x0, y0, sx, sy) => Math.exp(-((x - x0) ** 2) / sx - ((y - y0) ** 2) / sy);
+  const torsoW = (x, y) => y > 1.21 ? joint(1.33, 'chest', 'spine', 0.07)(y) : joint(1.1, 'spine', 'hips', 0.05)(y);
+  const chestShape = (x, y, z, a) => {
+    if (z <= 0) return [0, -0.012 * gauss(Math.abs(x), y, 0.08, 1.4, 0.004, 0.006)]; // shoulder blades
+    const b = F * 0.05 * (gauss(x, y, 0.072, 1.345, 0.0026, 0.0032) + gauss(x, y, -0.072, 1.345, 0.0026, 0.0032));
+    const pec = (1 - F) * 0.014 * (gauss(x, y, 0.07, 1.4, 0.004, 0.003) + gauss(x, y, -0.07, 1.4, 0.004, 0.003));
+    return [0, (b + pec) * Math.sqrt(Math.max(0, Math.cos(a)))];
+  };
+  out.push([loft(0, [
+    [1.59, 0.05, 0.048, -0.004], [1.565, 0.085, 0.064, -0.006], [1.535, 0.128 - 0.01 * F, 0.084, -0.006], [1.5, 0.168 - 0.022 * F, 0.104, -0.003], [1.46, 0.184 - 0.03 * F, 0.116, 0],
+    [1.4, 0.186 - 0.03 * F, 0.124, 0.004], [1.32, 0.17 - 0.026 * F, 0.124, 0.008], [1.24, 0.156 - 0.028 * F, 0.114, 0.005],
+    [1.15, 0.146 - 0.028 * F, 0.104, 0], [1.08, 0.15 - 0.008 * F, 0.106, 0], [1.02, 0.155 + 0.004 * F, 0.108, 0], [0.99, 0.15, 0.104, 0],
+  ], torsoW, 28, chestShape), 'spine', shirt, [0, 0, 0]]);
+  // pelvis (trousers), lower edge follows the thighs
+  const pelvisW = (x, y) => { const k = sstep(0.95, 0.83, y) * sstep(0.02, 0.09, Math.abs(x)) * 0.65; return k > 0 ? [['hips', 1 - k], [x > 0 ? 'thL' : 'thR', k]] : [['hips', 1]]; };
+  out.push([loft(0, [
+    [1.075, 0.158 + 0.01 * F, 0.112], [1.0, 0.166 + 0.022 * F, 0.117], [0.94, 0.17 + 0.026 * F, 0.12, -0.006], [0.88, 0.156 + 0.02 * F, 0.107, -0.01],
+    [0.84, 0.11, 0.085, -0.005], [0.815, 0.05, 0.05], [0.805, 0.008, 0.008],
+  ], pelvisW, 28, (x, y, z) => [0, z < 0 ? -0.022 * gauss(Math.abs(x), y, 0.075, 0.9, 0.003, 0.004) : 0]), 'hips', pants, [0, 0, 0]]);
+  // legs: thigh, knee, calf (trousers) and boots
+  for (const [s, cx] of [['L', 0.1], ['R', -0.1]]) {
+    const th = 'th' + s, kn = 'kn' + s, ft = 'ft' + s;
+    const legW = (x, y) => { if (y > 0.86) { const k = sstep(0.86, 0.98, y) * 0.45; return [[th, 1 - k], ['hips', k]]; } return joint(0.5, th, kn, 0.05)(y); };
+    out.push([loft(cx, [
+      [0.98, 0.084 + 0.01 * F, 0.09], [0.88, 0.089 + 0.012 * F, 0.093], [0.76, 0.081 + 0.006 * F, 0.085, 0.004], [0.64, 0.068, 0.073, 0.002],
+      [0.55, 0.058, 0.061], [0.49, 0.055, 0.059, 0.005], [0.42, 0.056, 0.06, -0.006], [0.36, 0.061 - 0.004 * F, 0.067, -0.012],
+      [0.3, 0.056, 0.06, -0.008], [0.25, 0.048, 0.05], [0.22, 0.045, 0.047],
+    ], legW, 22), th, pants, [0, 0, 0]]);
+    out.push([loft(cx, [
+      [0.315, 0.066, 0.07, -0.006], [0.295, 0.064, 0.068, -0.006], [0.2, 0.055, 0.059, -0.002], [0.13, 0.05, 0.056, 0.005], [0.095, 0.05, 0.058, 0.01], [0.075, 0.04, 0.046, 0.008],
+    ], (x, y) => joint(0.085, kn, ft, 0.012)(y), 20), kn, boot, [0, 0, 0]]);
+  }
+  // arms: deltoid, biceps, elbow, forearm, wrist in one piece so the elbow bends smoothly
+  for (const [s, cx] of [['L', 0.2], ['R', -0.2]]) {
+    const sh = 'sh' + s, el = 'el' + s;
+    const armW = (x, y) => { if (y > 1.44) { const k = sstep(1.44, 1.54, y) * 0.5; return [[sh, 1 - k], ['chest', k]]; } return joint(1.2, sh, el, 0.045)(y); };
+    const armRings = [
+      [1.532, 0.006, 0.006], [1.525, 0.032, 0.034], [1.51, 0.052 - 0.005 * F, 0.056], [1.485, 0.063 - 0.007 * F, 0.064], [1.45, 0.062 - 0.009 * F, 0.06], [1.41, 0.055 - 0.008 * F, 0.053],
+      [1.35, 0.052 - 0.008 * F, 0.054, 0.006], [1.27, 0.045 - 0.006 * F, 0.046], [1.21, 0.041 - 0.004 * F, 0.042],
+      [1.19, 0.042 - 0.004 * F, 0.043], [1.13, 0.046 - 0.007 * F, 0.044, 0.002], [1.06, 0.04 - 0.006 * F, 0.037], [1.0, 0.033 - 0.004 * F, 0.031], [0.96, 0.03 - 0.003 * F, 0.028],
+    ];
+    out.push([loft(cx, armRings, armW, 18), sh, L.sleeves ? shirt : skin, [0, 0, 0]]);
+    if (!L.sleeves) out.push([loft(cx, [[1.54, 0.008, 0.008], [1.532, 0.038, 0.04], [1.515, 0.06 - 0.005 * F, 0.064], [1.485, 0.07 - 0.007 * F, 0.071], [1.45, 0.068 - 0.009 * F, 0.066], [1.4, 0.062 - 0.008 * F, 0.062], [1.37, 0.06 - 0.008 * F, 0.06], [1.365, 0.03, 0.03]], armW, 18), sh, shirt, [0, 0, 0]]);
+  }
+  // neck
+  out.push([loft(0, [[1.69, 0.044, 0.047, 0.004], [1.63, 0.048, 0.052], [1.575, 0.054 - 0.004 * F, 0.058, -0.004], [1.53, 0.06, 0.06, -0.006]], (x, y) => joint(1.63, 'head', 'neck', 0.03)(y), 18), 'neck', skin, [0, 0, 0]]);
+  return out;
+}
 
 // ---------- procedural surface textures (cloth weave, skin, hair strands, leather, fur) ----------
 const TEX = {};
@@ -111,8 +192,10 @@ function buildSkinned(boneDefs, parts, opts = {}) {
       c[i * 3] = col.r * ao; c[i * 3 + 1] = col.g * ao; c[i * 3 + 2] = col.b * ao; si[i * 4] = index[bone]; sw[i * 4] = 1;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
-    geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    if (!geo.userData.preSkinned) {
+      geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    }
     geos.push(geo);
   }
   const cats = opts.mats ? Object.keys(opts.mats) : null;
@@ -154,19 +237,16 @@ export class Humanoid {
     const S = (r, w = 16, h = 12, ...a) => new THREE.SphereGeometry(r, w, h, ...a);
     const C = (r, l, rs = 14) => new THREE.CapsuleGeometry(r, l, 6, rs);
     const Cy = (a, b, h, s = 16) => new THREE.CylinderGeometry(a, b, h, s);
+    const F = (look && look.body) ? (look.body === 'f' ? 1 : 0) : (['long', 'ponytail', 'braid'].includes(L.style) ? 1 : 0);
     const parts = [
-      [S(0.165, 20, 14), 'hips', L.pants, [0, 0.97, 0], null, [1.1, 0.8, 0.85]],
-      [Cy(0.163, 0.163, 0.06, 22), 'hips', L.belt, [0, 1.04, 0], null, [1, 1, 0.82]],
+      ...bodyLofts(L, F, { shirt: L.shirt, pants: L.pants, skin: L.skin, boot: L.boot }),
+      [Cy(0.172 + 0.02 * F, 0.17 + 0.02 * F, 0.055, 28), 'hips', L.belt, [0, 1.045, 0], null, [1, 1, 0.72]],
       [S(0.025, 8, 6), 'hips', '#a88a3c', [0, 1.04, 0.135]],
-      [C(0.14, 0.12, 18), 'spine', L.shirt, [0, 1.17, 0], null, [1.05, 1, 0.78]],
-      [C(0.165, 0.16, 20), 'chest', L.shirt, [0, 1.38, 0], null, [1.18, 1, 0.8]],
-      [S(0.072, 14, 10), 'chest', L.shirt, [0.19, 1.48, 0]], [S(0.072, 14, 10), 'chest', L.shirt, [-0.19, 1.48, 0]],
       [new THREE.TorusGeometry(0.075, 0.024, 8, 22), 'chest', shirtDark, [0, 1.535, 0.005], [PI / 2, 0, 0], [1.1, 0.95, 1]],
-      [C(0.006, 0.2, 6), 'chest', shirtDark, [0, 1.37, 0.134]], [C(0.006, 0.09, 6), 'spine', shirtDark, [0, 1.17, 0.11]],
-      [S(0.042, 10, 8), 'chest', shirtDark, [0.085, 1.42, 0.124], null, [1, 0.8, 0.25]], [S(0.042, 10, 8), 'chest', shirtDark, [-0.085, 1.42, 0.124], null, [1, 0.8, 0.25]],
-      [S(0.05, 10, 8), 'hips', pantsDark, [0.13, 0.93, 0.07], null, [0.7, 1, 0.3]], [S(0.05, 10, 8), 'hips', pantsDark, [-0.13, 0.93, 0.07], null, [0.7, 1, 0.3]],
-      [Cy(0.05, 0.058, 0.14, 12), 'neck', L.skin, [0, 1.58, 0]],
-      [S(0.115, 24, 18), 'head', L.skin, [0, 1.75, 0.005], null, [0.93, 1.08, 1]],
+      [C(0.005, 0.12, 6), 'spine', shirtDark, [0, 1.16, 0.106]],
+      [S(0.115, 28, 22), 'head', L.skin, [0, 1.75, 0.005], null, [0.9 - 0.03 * F, 1.08, 1]],
+      [S(0.07, 16, 12), 'head', L.skin, [0, 1.69, 0.03], null, [1.15 - 0.15 * F, 0.8, 1.05]], // jaw
+      [S(0.026, 10, 8), 'head', L.skin, [0.055, 1.73, 0.085], null, [1, 0.8, 0.7]], [S(0.026, 10, 8), 'head', L.skin, [-0.055, 1.73, 0.085], null, [1, 0.8, 0.7]], // cheekbones
       [S(0.022, 8, 6), 'head', skinDark, [0, 1.735, 0.112], null, [1, 1.3, 1]],
       [S(0.02, 10, 8), 'head', '#efeae0', [0.042, 1.765, 0.097]], [S(0.02, 10, 8), 'head', '#efeae0', [-0.042, 1.765, 0.097]],
       [S(0.011, 8, 6), 'head', L.eye, [0.042, 1.765, 0.114]], [S(0.011, 8, 6), 'head', L.eye, [-0.042, 1.765, 0.114]],
@@ -184,28 +264,19 @@ export class Humanoid {
     if (L.style === 'braid') for (let i = 0; i < 5; i++) parts.push([S(0.035 - i * 0.003, 10, 8), 'chest', L.hair, [0, 1.7 - i * 0.065, -0.13 - i * 0.012]]);
     // arms
     for (const [s, x] of [['L', 0.2], ['R', -0.2]]) {
-      parts.push([C(0.056, 0.17), 'sh' + s, L.shirt, [x, 1.345, 0]]);
-      parts.push([S(0.052, 12, 10), 'el' + s, sleeve, [x, 1.2, 0]]);
-      parts.push([C(0.047, 0.17), 'el' + s, sleeve, [x, 1.07, 0]]);
-      parts.push([Cy(0.05, 0.05, 0.05, 12), 'el' + s, '#3a2a1c', [x, 0.99, 0]]);
-      parts.push([S(0.05, 12, 10), 'ha' + s, L.skin, [x, 0.905, 0.005], null, [0.75, 1.15, 0.6]]);
+      parts.push([Cy(0.04 - 0.004 * F, 0.036 - 0.004 * F, 0.07, 16), 'el' + s, '#3a2a1c', [x, 1.0, 0], null, [1, 1, 0.95]]);
+      parts.push([S(0.048 - 0.004 * F, 14, 12), 'ha' + s, L.skin, [x, 0.905, 0.005], null, [0.62, 1.15, 0.95]]);
       parts.push([C(0.014, 0.03, 6), 'ha' + s, L.skin, [x + (x > 0 ? -0.03 : 0.03), 0.92, 0.03], [0.5, 0, 0]]);
       for (let f = 0; f < 4; f++) parts.push([C(0.0105, 0.04, 5), 'ha' + s, L.skin, [x + (x > 0 ? 0.004 : -0.004), 0.852, -0.018 + f * 0.014]]);
-      if (L.sleeves) parts.push([new THREE.TorusGeometry(0.048, 0.01, 6, 16), 'el' + s, shirtDark, [x, 1.0, 0], [PI / 2, 0, 0]]);
     }
     // legs
-    parts.push([C(0.012, 0.5, 6), 'chest', '#3a2a1c', [0, 1.3, 0.128], [0.12, 0, 0.72], [1, 1, 0.6]]);
+    if (!F) parts.push([C(0.012, 0.5, 6), 'chest', '#3a2a1c', [0, 1.3, 0.13], [0.12, 0, 0.72], [1, 1, 0.6]]);
     parts.push([S(0.055, 10, 8), 'hips', '#3a2a1c', [-0.14, 0.97, 0.1], null, [1, 0.85, 0.55]]);
-    parts.push([new THREE.TorusGeometry(0.15, 0.016, 6, 24), 'spine', shirtDark, [0, 1.075, 0], [PI / 2, 0, 0], [1.08, 0.82, 1]]);
     for (const [s, x] of [['L', 0.1], ['R', -0.1]]) {
-      parts.push([C(0.078, 0.28), 'th' + s, L.pants, [x, 0.72, 0]]);
-      parts.push([S(0.068, 12, 10), 'kn' + s, L.pants, [x, 0.5, 0]]);
-      parts.push([C(0.062, 0.26), 'kn' + s, L.pants, [x, 0.3, 0]]);
-      parts.push([Cy(0.07, 0.066, 0.16, 14), 'kn' + s, L.boot, [x, 0.16, 0]]);
       parts.push([C(0.062, 0.14), 'ft' + s, L.boot, [x, 0.065, 0.045], [PI / 2, 0, 0], [1, 1, 0.8]]);
       parts.push([S(0.02, 8, 6), 'ft' + s, '#3a2a1c', [x, 0.11, 0.1]]);
       parts.push([C(0.066, 0.15), 'ft' + s, sole, [x, 0.028, 0.045], [PI / 2, 0, 0], [1.05, 1, 0.4]]);
-      parts.push([new THREE.TorusGeometry(0.069, 0.01, 6, 16), 'kn' + s, sole, [x, 0.235, 0], [PI / 2, 0, 0]]);
+      parts.push([new THREE.TorusGeometry(0.067, 0.009, 6, 20), 'kn' + s, sole, [x, 0.3, -0.006], [PI / 2, 0, 0], [1, 1.04, 1]]);
     }
     const catOf = {}; for (const c of [L.skin, skinDark, lip]) catOf[c] = 'skin'; catOf[L.hair] = 'hair';
     for (const c of [L.boot, L.belt, '#3a2a1c', '#a88a3c', sole]) catOf[c] = 'leather'; for (const c of [L.eye, '#efeae0']) catOf[c] = 'eye';
@@ -281,6 +352,32 @@ export class Humanoid {
     T.elL[0] = -0.25 - 0.55 * amp; T.elR[0] = -0.25 - 0.55 * amp;
     T.spine[0] = 0.08 * amp + (s.sprint ? 0.12 : 0); T.spine[1] = sn * 0.12 * amp; T.chest[1] = -sn * 0.08 * amp;
     T.chest[0] = Math.sin(this.t * 1.9) * 0.02; T.head[0] = -T.spine[0] * 0.6;
+    { // walk: heel strike and toe roll, hips sway over the planted foot
+      const wk = clamp(sp / 1.5, 0, 1) * (1 - clamp((sp - 2.5) / 2, 0, 1));
+      T.ftL[0] += wk * (Math.max(0, -sn) * -0.25 + Math.max(0, sn) * 0.3); T.ftR[0] += wk * (Math.max(0, sn) * -0.25 + Math.max(0, -sn) * 0.3);
+      T.hips[2] += wk * cs * 0.05; T.hips[1] += wk * sn * 0.12; T.chest[2] -= wk * cs * 0.03;
+    }
+    const runK = clamp((sp - 2.6) / 2.4, 0, 1) * (s.grounded !== false ? 1 : 0);
+    if (runK > 0) {
+      const cyc = ((ph / (PI * 2)) % 1 + 1) % 1, cL = cyc, cR = (cyc + 0.5) % 1;
+      // one leg through the stride: 0 contact, .12 down, .3 push-off, .45 flight, .62 fold, .8 knee drive
+      const THK = [[0, -0.6], [0.12, -0.36], [0.3, 0.42], [0.45, 0.58], [0.62, 0.05], [0.8, -0.95], [1, -0.6]];
+      const KNK = [[0, 0.22], [0.12, 0.62], [0.3, 0.15], [0.45, 1.25], [0.62, 2.05], [0.8, 1.35], [0.92, 0.45], [1, 0.22]];
+      const FTK = [[0, -0.2], [0.12, 0.15], [0.3, 0.6], [0.45, 0.45], [0.62, 0.15], [0.8, -0.3], [1, -0.2]];
+      const sprintK = s.sprint ? 1.12 : 1, mix = (i, v) => { T[i][0] += (v - T[i][0]) * runK; };
+      mix('thL', kf(cL, THK) * sprintK); mix('thR', kf(cR, THK) * sprintK); mix('knL', kf(cL, KNK) * sprintK); mix('knR', kf(cR, KNK) * sprintK);
+      mix('ftL', kf(cL, FTK)); mix('ftR', kf(cR, FTK));
+      // arms pump opposite the legs, elbows tight, hands crossing slightly toward the centre line
+      mix('shL', kf(cR, THK) * 0.95 - 0.12); mix('shR', kf(cL, THK) * 0.95 - 0.12);
+      mix('elL', -1.35 - Math.max(0, -kf(cR, THK)) * 0.5); mix('elR', -1.35 - Math.max(0, -kf(cL, THK)) * 0.5);
+      T.shL[1] += -0.25 * runK; T.shR[1] += 0.25 * runK; T.shL[2] += 0.06 * runK; T.shR[2] -= 0.06 * runK;
+      // body: forward lean, hips counter-rotate against the shoulders, bob lowest on the down pose
+      const bob = (kf(cyc, [[0, 0.3], [0.12, 0], [0.3, 0.55], [0.4, 1], [0.5, 0.3], [0.62, 0], [0.8, 0.55], [0.9, 1], [1, 0.3]]) - 0.5) * 0.07;
+      hipY += (0.96 + bob - hipY) * runK;
+      T.spine[0] += ((s.sprint ? 0.32 : 0.2) - T.spine[0]) * runK * 0.8;
+      T.hips[1] += sn * 0.16 * runK; T.spine[1] += -sn * 0.1 * runK; T.chest[1] += -sn * 0.1 * runK;
+      T.hips[2] += cs * 0.04 * runK; T.head[0] += (-T.spine[0] * 0.8 - T.head[0]) * runK; T.head[1] -= (T.spine[1] + T.chest[1] + T.hips[1]) * 0.8 * runK;
+    }
     if (s.limp) { T.knR[0] *= 0.3; hipY -= Math.max(0, sn) * 0.05 * amp; T.spine[2] = sn * 0.08 * amp; }
     if (!s.grounded && !s.swim) { T.thL[0] = -0.6; T.thR[0] = 0.1; T.knL[0] = 1.0; T.knR[0] = 0.5; T.shL[2] = 0.5; T.shR[2] = -0.5; }
     if (s.crouch) { hipY -= 0.33; T.thL[0] += -1.05; T.thR[0] += -1.05; T.knL[0] += 1.75; T.knR[0] += 1.75; T.ftL[0] -= 0.7; T.ftR[0] -= 0.7; T.spine[0] += 0.4; T.head[0] -= 0.3; }
@@ -330,14 +427,14 @@ export class Humanoid {
     const twoH = WEAPONS[this.weaponType]?.twoHand;
     const follow = () => { T.shL[0] = T.shR[0] + 0.25; T.shL[1] = -0.5; T.shL[2] = -0.3; T.elL[0] = T.elR[0] - 0.2; };
     if (a === 'slash' || a === 'heavy') { // diagonal cut from high right to low left
-      T.shR[0] = kf(p, [[0, -0.5], [0.35, -2.7], [0.55, -0.4], [1, -0.5]]);
-      T.shR[2] = kf(p, [[0, -0.1], [0.35, -0.6], [0.55, 0.55], [1, -0.1]]);
-      T.elR[0] = kf(p, [[0, -0.6], [0.35, -1.3], [0.55, -0.15], [1, -0.6]]);
-      T.spine[1] = kf(p, [[0, 0], [0.35, 0.45], [0.55, -0.5], [1, 0]]);
-      T.spine[0] += kf(p, [[0, 0], [0.35, -0.1], [0.55, 0.3], [1, 0]]);
+      T.shR[0] = kf(p, [[0, -0.5], [0.3, -2.6], [0.4, -2.8], [0.5, -1.2], [0.6, -0.25], [0.78, -0.3], [1, -0.5]]);
+      T.shR[2] = kf(p, [[0, -0.1], [0.3, -0.55], [0.4, -0.65], [0.5, 0.2], [0.6, 0.75], [0.78, 0.6], [1, -0.1]]);
+      T.elR[0] = kf(p, [[0, -0.6], [0.3, -1.4], [0.4, -1.5], [0.5, -0.5], [0.6, -0.1], [0.78, -0.2], [1, -0.6]]);
+      T.spine[1] = kf(p, [[0, 0], [0.3, 0.5], [0.4, 0.6], [0.52, -0.35], [0.62, -0.62], [0.78, -0.55], [1, 0]]);
+      T.spine[0] += kf(p, [[0, 0], [0.4, -0.12], [0.6, 0.32], [0.78, 0.25], [1, 0]]);
       if (a === 'heavy' || twoH) follow();
     } else if (a === 'overhead') { // straight vertical chop
-      T.shR[0] = kf(p, [[0, -0.6], [0.38, -3.0], [0.56, -0.55], [1, -0.6]]);
+      T.shR[0] = kf(p, [[0, -0.6], [0.32, -2.9], [0.42, -3.1], [0.52, -1.5], [0.6, -0.4], [0.78, -0.45], [1, -0.6]]);
       T.shR[2] = kf(p, [[0, -0.1], [0.38, -0.15], [0.56, 0.08], [1, -0.1]]);
       T.elR[0] = kf(p, [[0, -0.6], [0.38, -1.75], [0.56, -0.1], [1, -0.6]]);
       T.spine[0] += kf(p, [[0, 0], [0.38, -0.2], [0.56, 0.45], [1, 0]]);
@@ -346,12 +443,12 @@ export class Humanoid {
       if (twoH) follow();
     } else if (a === 'slashSide' || a === 'heavySide') { // horizontal sweep from the right
       T.shR[0] = kf(p, [[0, -0.7], [0.35, -1.35], [0.58, -1.35], [1, -0.7]]);
-      T.shR[2] = kf(p, [[0, -0.1], [0.35, -1.25], [0.58, 0.75], [1, -0.1]]);
-      T.shR[1] = kf(p, [[0, 0], [0.35, 0.5], [0.58, -0.4], [1, 0]]);
+      T.shR[2] = kf(p, [[0, -0.1], [0.32, -1.2], [0.4, -1.35], [0.5, -0.2], [0.6, 0.85], [0.78, 0.7], [1, -0.1]]);
+      T.shR[1] = kf(p, [[0, 0], [0.35, 0.55], [0.5, 0], [0.6, -0.5], [0.78, -0.45], [1, 0]]);
       T.elR[0] = kf(p, [[0, -0.6], [0.35, -1.1], [0.58, -0.15], [1, -0.6]]);
       T.elR[1] = kf(p, [[0, 0], [0.3, -1.3], [0.62, -1.3], [1, 0]]);
-      T.spine[1] = kf(p, [[0, 0], [0.35, 0.75], [0.58, -0.75], [1, 0]]);
-      T.chest[1] = kf(p, [[0, 0], [0.35, 0.25], [0.58, -0.3], [1, 0]]);
+      T.spine[1] = kf(p, [[0, 0], [0.32, 0.7], [0.4, 0.82], [0.52, 0], [0.62, -0.85], [0.78, -0.75], [1, 0]]);
+      T.chest[1] = kf(p, [[0, 0], [0.4, 0.3], [0.62, -0.35], [0.78, -0.3], [1, 0]]);
       if (a === 'heavySide' || twoH) follow();
     } else if (a === 'slashUp') { // rising backhand
       T.shR[0] = kf(p, [[0, -0.5], [0.32, -0.1], [0.55, -2.3], [1, -0.5]]);
@@ -384,6 +481,20 @@ export class Humanoid {
       T.shL[0] = kf(p, [[0, -0.5], [0.35, -1.2], [0.6, -0.2]]);
     } else if (a === 'reload') {
       T.shR[0] = -0.9; T.elR[0] = -1.6 + Math.sin(p * PI * 2) * 0.4; T.shL[0] = -0.8; T.elL[0] = -0.6; T.head[0] = 0.4;
+    }
+    const MELEE = ['slash', 'heavy', 'overhead', 'slashSide', 'heavySide', 'slashUp', 'thrust', 'stab', 'thrustHigh', 'stabLow', 'punch', 'hook'];
+    if (a && MELEE.includes(a)) {
+      const heavyA = a === 'heavy' || a === 'heavySide' || a === 'overhead' || twoH, g = heavyA ? 1.25 : 1, lk = 1 - runK * 0.65;
+      const step = kf(p, [[0, 0], [0.32, -0.35], [0.42, -0.4], [0.56, 1], [0.78, 0.85], [1, 0]]) * g * lk;
+      T.thL[0] -= Math.max(0, step) * 0.55 - Math.min(0, step) * 0.25; T.knL[0] += Math.abs(step) * 0.45;
+      T.thR[0] += Math.max(0, step) * 0.35; T.knR[0] += Math.max(0, step) * 0.25 + Math.max(0, -step) * 0.35; T.ftR[0] += Math.max(0, step) * 0.35;
+      hipY -= Math.abs(step) * 0.06;
+      // hips lead the twist, shoulders follow (wind up to the right, release to the left)
+      T.hips[1] += kf(p, [[0, 0], [0.38, 0.3], [0.56, -0.3], [0.8, -0.25], [1, 0]]) * g * lk;
+      if (!twoH && a !== 'punch' && a !== 'hook') { // off hand: guards forward on the wind-up, pulls back to counterbalance the strike
+        T.shL[0] = kf(p, [[0, -0.4], [0.38, -1.0], [0.58, 0.35], [0.8, 0.25], [1, -0.4]]); T.shL[2] = kf(p, [[0, 0.1], [0.58, 0.45], [1, 0.1]]); T.elL[0] = kf(p, [[0, -0.9], [0.38, -1.3], [0.58, -0.5], [1, -0.9]]);
+      }
+      T.head[1] -= T.spine[1] * 0.5; // eyes stay on the target
     }
     if (a === 'grab') { // lunge with both arms, seize, then twist and throw
       const sh = kf(p, [[0, -0.6], [0.3, -1.55], [0.55, -1.2], [1, -0.6]]), el = kf(p, [[0, -0.8], [0.3, -0.15], [0.55, -1.5], [1, -0.8]]);
@@ -439,7 +550,7 @@ export class Humanoid {
     // aim pitch for chest/head
     if (!s.dead && !s.sleep) { T.chest[0] += -pitch * 0.25; T.head[0] += -pitch * 0.35; }
     // death
-    const r = 1 - Math.exp(-dt * (a ? 22 : 13));
+    const r = 1 - Math.exp(-dt * (a ? 22 : 13 + runK * 10));
     for (const n in T) { const c = this.cur[n], t = T[n]; c[0] += (t[0] - c[0]) * r; c[1] += (t[1] - c[1]) * r; c[2] += (t[2] - c[2]) * r; b[n].rotation.set(c[0], c[1], c[2]); }
     b.hips.position.y += (hipY - b.hips.position.y) * r;
     if (roll >= 0 && roll < 1 && !s.dead) { const e = roll * roll * (3 - 2 * roll); b.hips.rotation.x = PI * 2 * e; b.hips.position.y = 0.55 + Math.sin(roll * PI) * 0.15; }
