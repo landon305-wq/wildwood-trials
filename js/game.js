@@ -219,7 +219,7 @@ export class Game {
 
   // ---------------- main update ----------------
   update(dt) {
-    dt = Math.min(dt, 0.05);
+    dt = Math.min(dt, 0.05); this.audio.now = this.time;
     if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.08; }
     this.updateSky(dt);
     if (this.cutscene) { this.updateCutscene(dt); return; }
@@ -230,6 +230,7 @@ export class Game {
     if (wasCountdown && this.phase === 'play') { this.audio.cannon(); this.shake = Math.max(this.shake, 0.7); this.hud.announce('The Trials have begun', 'Only one walks out of the Wildwood.', 5); }
     U.time.value += dt;
     this.updateZone(dt);
+    if (this.cannonQ > 0 && this.time > 60 && this.time >= (this.nextCannon || 0)) { this.cannonQ--; this.nextCannon = this.time + 1.8; this.audio.play('cannon'); this.shake = Math.max(this.shake, 0.5); }
     { const f = this.time - FEAST.t, on = f > -30 && f < 120; this.feastPillar.visible = on;
       if (on) this.feastPillar.material.opacity = (f < 0 ? 0.12 : 0.35) * (0.8 + 0.2 * Math.sin(U.time.value * 2)) * Math.min(1, (120 - f) / 20); }
     if (this.isHost && this.phase === 'play' && !this.training) this.hostEvents(dt);
@@ -382,7 +383,7 @@ export class Game {
     const heavy = t.armor.body?.t === 'scale' ? 0.8 : 1;
     if (t.stamUse <= 0 && !t.block && t.draw === 0) t.stam = Math.min(t.maxStam, t.stam + 20 * heavy * dt);
     t.stam = Math.max(0, Math.min(t.maxStam, t.stam));
-    if (t.stam < 12 && !t.sleeping) { t.breathT -= dt; if (t.breathT <= 0) { t.breathT = 1.4; this.audio.voice('breath', t.pos, t.f0); } }
+    if (t.stam < 8 && !t.sleeping) { t.breathT -= dt; if (t.breathT <= 0) { t.breathT = 2.6 + Math.random() * 1.6; this.audio.voice('breath', t.pos, t.f0); } }
   }
   tryClimb(t) {
     if (!t.alive || t.sleeping) return;
@@ -444,7 +445,7 @@ export class Game {
       if (t.hp <= 0) { const recent = this.time - t.lastHitT < 12 ? t.lastHitBy : null; this.kill(t, recent, recent ? t.lastCause : cause); return; }
     }
     // badly hurt tributes cry out — and everyone nearby can hear it
-    if (t.hp < 30) { t.screamT -= dt; if (t.screamT <= 0) { t.screamT = 7 + Math.random() * 6; this.voice(t, 'scream'); } }
+    if (t.hp < 30) { t.screamT -= dt; if (t.screamT <= 0) { t.screamT = 16 + Math.random() * 10; this.voice(t, 'scream'); } }
   }
 
   // ---------------- combat ----------------
@@ -634,7 +635,7 @@ export class Game {
     }
     if (cands.length) {
       // contact: grunt, impact feel (hit-stop + shake) for whoever is involved on this screen
-      if (Math.random() < 0.55 || (t.action && (t.action.power || t.action.combo === 2))) this.audio.voice('grunt', t.pos, t.f0);
+      if (Math.random() < 0.3 || (t.action && (t.action.power || t.action.combo === 2))) this.audio.voice('grunt', t.pos, t.f0);
       const heavyHit = !!(t.action && (t.action.power || t.action.combo === 2));
       if (t === this.me || cands.slice(0, n).some(h => h.o === this.me)) { this.hitstop = heavyHit ? 0.11 : 0.06; this.shake = Math.max(this.shake, heavyHit ? 0.45 : 0.22); }
     }
@@ -813,7 +814,7 @@ export class Game {
     if (t.climb && !t.climb.perched && amt > 5 && Math.random() < 0.45) { this.releaseClimb(t, true); if (t === this.me) this.hud.announce('', 'You lose your grip!', 1.5); }
     if (d.from) { t.lastHitBy = d.from; t.lastHitT = this.time; t.lastCause = d.cause || ''; }
     t.model.hurt();
-    if (!blocked && amt * mult > 4 && this.time - t.painT > 0.6 && t.hp > 0) { t.painT = this.time; this.voice(t, 'pain'); }
+    if (!blocked && amt * mult > 4 && this.time - t.painT > 1.6 && t.hp > 0 && (amt * mult > 14 || Math.random() < 0.6)) { t.painT = this.time; this.voice(t, 'pain'); }
     if (t === this.me) { this.hud.flash('200,0,0', Math.min(0.7, 0.2 + amt / 60)); this.shake = Math.min(1, this.shake + amt / 40); }
     if (t.bot && t.brain) { const a = d.from && this.tmap.get(d.from); if (a && a.alive) { t.brain.enemy = a; t.brain.mode = 'fight'; } }
     if (t.hp <= 0) this.kill(t, d.from, d.from ? (d.cause || '') : (d.cause || 'died'));
@@ -856,7 +857,7 @@ export class Game {
     this.fallenToday.push(t);
     const nm = (x) => `<b>${esc(x.name)}</b>`;
     this.hud.feed(k ? `${nm(k)} killed ${nm(t)} <span class="muted">(${esc(m.cause)})</span>` : `${nm(t)} ${esc(m.cause || 'died')}`);
-    this.audio.play('cannon'); this.shake = Math.max(this.shake, 0.5);
+    this.cannonQ = (this.cannonQ || 0) + 1;
     if (k === this.me) { this.hud.hitmark(true); this.hud.announce('', `You eliminated ${t.name}`, 2.5); }
     if (t === this.me) this.onMyDeath(k, m);
     if (this.spectating === t) setTimeout(() => this.nextSpectate(), 2500);
@@ -879,7 +880,7 @@ export class Game {
     document.getElementById('endScreen').classList.remove('show');
     // every mutt flees; the arena falls silent apart from the fanfare
     for (const [id, mm] of this.mutts) { this.group.remove(mm.model.obj); this.mutts.delete(id); }
-    this.audio.play('cannon');
+    if (this.cannonQ > 0) { this.cannonQ = 0; this.audio.play('cannon'); }
     if (!w) { this.showResults(null); return; }
     // --- crowning cutscene ---
     this.hud.el.hud.classList.add('hidden');

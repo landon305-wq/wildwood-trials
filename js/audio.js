@@ -220,7 +220,7 @@ export class AudioEngine {
     if (this.mode !== 'game' || !this.windSrc) return;
     const t = this.ctx.currentTime;
     if (t > this.nextBird) {
-      this.nextBird = t + 1.5 + Math.random() * 5;
+      this.nextBird = t + 3.5 + Math.random() * 7;
       if (this.day > 0.4) this.bird(); else this.cricket();
     }
   }
@@ -281,8 +281,13 @@ export class AudioEngine {
   voice(kind, pos, f0 = 125) {
     const ctx = this.ctx; if (!ctx) return;
     if (f0 < 20) f0 *= 125;
-    const range = { grunt: 30, pain: 55, scream: 115, breath: 14, chase: 70 }[kind] || 60;
+    const range = { grunt: 30, pain: 55, scream: 115, breath: 10, chase: 70 }[kind] || 60;
     const sp = this.spatial(pos, range); if (!sp) return;
+    { const now = this.now ?? ctx.currentTime, own = pos && Math.hypot(pos.x - this.listener.x, pos.z - this.listener.z) < 1.5;
+      const gap = { grunt: 0.45, pain: 0.7, scream: 3.5, breath: 1.2, chase: 5 }[kind] || 0.5;
+      this.vLast ||= {}; this.vRecent = (this.vRecent || []).filter(x => now - x < 1.2);
+      if (!own && (now - (this.vLast[kind] ?? -99) < gap || this.vRecent.length >= 3)) return;
+      this.vLast[kind] = now; this.vRecent.push(now); }
     if (this.playCustom('voice_' + kind + (f0 > 165 ? '_high' : '_low'), sp) || this.playCustom('voice_' + kind, sp, 1, f0 > 165 ? 1.12 : 0.9)) return;
     if (kind === 'chase') return; // only exists as a recorded sound
     const o = this.out(sp), t = ctx.currentTime + 0.005, r = Math.random, pick = (a) => a[Math.floor(r() * a.length)];
@@ -415,7 +420,7 @@ export class AudioEngine {
   play(name, pos = null, vol = 1) {
     const ctx = this.ctx; if (!ctx) return;
     const global = ['cannon', 'gong', 'thud', 'bell'].includes(name);
-    const sp = this.spatial(pos, global ? 1e9 : { bow: 80, bark: 110, caw: 90, howl: 200, growl: 60, mutt_approach: 90, buzz: 40 }[name] || 55); if (!sp) return;
+    const sp = this.spatial(pos, global ? 1e9 : { step: 28, parry: 45, bow: 80, bark: 110, caw: 90, howl: 200, growl: 60, mutt_approach: 90, buzz: 40 }[name] || 55); if (!sp) return;
     if (global) { sp.gain = 1; sp.pan = 0; }
     sp.gain *= vol;
     if (name !== 'cannon' && this.playCustom(name, sp)) return;
