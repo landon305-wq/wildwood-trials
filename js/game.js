@@ -250,7 +250,7 @@ export class Game {
         this.simulate(t, c, dt);
         this.syncArrowWeapon(t);
         t.chaseT = (t.chaseT ?? 4 + Math.random() * 8) - dt;
-        if (t.chaseT <= 0 && t.alive) { t.chaseT = 7 + Math.random() * 9; if (this.isChasing(t)) this.voice(t, 'chase'); }
+        if (t.chaseT <= 0 && t.alive) { t.chaseT = 7 + Math.random() * 9; /* chase voice line removed */ }
         t.apT = (t.apT || 0) - dt; if (t.apT <= 0 && t.alive) { t.apT = 0.2; this.autoPickup(t); }
       } else this.remoteUpdate(t, dt);
     }
@@ -1097,7 +1097,9 @@ export class Game {
     this.audio.play('gong');
     const frames = [sealTexture(), ...fallen.map(t => portraitTexture(t, this.app.renderer)), sealTexture()];
     this.audio.anthem(frames.length * 3.6 + 5);
-    const pos = new THREE.Vector3();
+    // fixed high in the sky, in the direction you were facing when night fell
+    const c0 = this.camera.position, el = 0.5, D = 380, y0 = this.camYaw;
+    const pos = new THREE.Vector3(c0.x + Math.sin(y0) * Math.cos(el) * D, c0.y + Math.sin(el) * D, c0.z + Math.cos(y0) * Math.cos(el) * D);
     if (this.sky) this.sky.items.forEach(it => this.group.remove(it.sp));
     this.sky = { t: 0, items: frames.map((tex, k) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, fog: false, depthWrite: false })); sp.scale.set(110, 110, 1); sp.position.copy(pos); sp.renderOrder = -1; this.group.add(sp); return { sp, start: 1.5 + k * 3.6 }; }), yaw: this.camYaw };
   }
@@ -1105,12 +1107,10 @@ export class Game {
     if (!this.sky) return;
     const S = this.sky; S.t += dt; let alive = false;
     // projected across the sky: it drifts to stay in front of you wherever you look
-    S.yaw += angDiff(S.yaw, this.camYaw) * Math.min(1, dt * 0.8);
     const c = this.camera.position, el = 0.42, D = 320;
     for (const it of S.items) {
       const k = S.t - it.start; const o = k < 0 || k > 4.2 ? 0 : Math.min(1, k / 0.7, (4.2 - k) / 0.7);
       it.sp.material.opacity = o * 0.9; if (k < 4.2) alive = true;
-      it.sp.position.set(c.x + Math.sin(S.yaw) * Math.cos(el) * D, c.y + Math.sin(el) * D, c.z + Math.cos(S.yaw) * Math.cos(el) * D);
     }
     if (!alive) { S.items.forEach(it => this.group.remove(it.sp)); this.sky = null; }
   }
@@ -1148,7 +1148,7 @@ export class Game {
       }
       // sonar ping: the nearest tribute flashes on the minimap
       this.pingT -= dt;
-      if (this.pingT <= 0) { this.pingT = 6; const n = this.nearestTribute(me).o; if (n) { this.trackPing = { x: n.pos.x, z: n.pos.z, until: this.time + 2.5 }; this.audio.play('ping'); } }
+      if (this.pingT <= 0) { this.pingT = 6; const n = this.nearestTribute(me).o; if (n) { this.trackPing = { x: n.pos.x, z: n.pos.z, until: this.time + 2.5 }; } }
     }
   }
   // the lonely forest: an occasional sound when nobody is near
@@ -1309,7 +1309,7 @@ export class Game {
       if (old) this.requestDrop([{ it: { k: 'r', t: old.t, n: 1, dur: old.dur }, p: [t.pos.x + 0.8, t.pos.z] }]);
       t.armor[slot] = { t: it.t, dur: it.dur ?? def.dur };
     }
-    else if (it.k === 'k') { t.tracker = true; if (me) this.audio.play('ping'); }
+    else if (it.k === 'k') { t.tracker = true; }
     else if (it.k === 'p') { for (const x of it.items || []) this.grant(t, x); if (me) this.hud.announce('', 'Supply pack: ' + (it.items || []).map(itemLabel).join(', '), 3); this.audio.play('pickup', t.pos); return; }
     else if (it.t === 'canteen') t.inv.canteen = 3;
     else if (it.t === 'iodine') t.inv.c.iodine += 5;

@@ -129,10 +129,6 @@
       "gain": 0.9
     }
   ],
-  "voice_chase": {
-    "file": "chase_1.m4a",
-    "gain": 0.9
-  },
   "mutt_approach": {
     "file": "mutts_1.m4a",
     "gain": 1.0

@@ -439,7 +439,7 @@ export class AudioEngine {
       case 'cannon': this.cannon(); break;
       case 'thud': this.tone(t, 'sine', 95, 36, 0.9, 1.3, o); this.tone(t, 'triangle', 60, 30, 1.1, 0.6, o); this.noise(t, 0.22, 'lowpass', 240, 0.9, o); o.connect(this.verbIn); break;
       case 'gong': for (const [f, v] of [[110, .4], [167, .3], [231, .25], [298, .2], [412, .12]]) this.tone(t, 'sine', f, f * 0.995, 5, v, o, 0.01); o.connect(this.verbIn); break;
-      case 'pickup': this.tone(t, 'sine', 660, 660, 0.08, 0.25, o); this.tone(t + 0.07, 'sine', 990, 990, 0.12, 0.25, o); break;
+      case 'pickup': this.noise(t, 0.16, 'bandpass', 1800, 0.16, o, 0.8, 900); this.noise(t + 0.09, 0.12, 'bandpass', 1200, 0.1, o, 0.8, 700); break;
       case 'eat': for (let i = 0; i < 3; i++) this.noise(t + i * 0.18, 0.08, 'bandpass', 1800, 0.35, o, 1); break;
       case 'drink': for (let i = 0; i < 3; i++) this.tone(t + i * 0.25, 'sine', 260, 380, 0.12, 0.3, o); break;
       case 'step': this.noise(t, 0.07, 'lowpass', 500 + Math.random() * 300, 0.12, o); break;
