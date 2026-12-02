@@ -28,10 +28,6 @@
     "file": "src_splash.mp3",
     "gain": 0.7
   },
-  "bell": {
-    "file": "feast_1.m4a",
-    "gain": 1.0
-  },
   "ignite": {
     "file": "src_fire.mp3",
     "start": 1,

@@ -807,7 +807,7 @@ export class Humanoid {
     // kneeling to drink, butcher, cook or build a fire
     if (s.kneel && !s.swim) { hipY = 0.55; T.thL[0] = -1.45; T.knL[0] = 1.5; T.ftL[0] = 0; T.thR[0] = -0.15; T.knR[0] = 1.95; T.spine[0] = 0.45; T.head[0] = 0.4; T.shL[0] = -0.85; T.shR[0] = -0.85; T.elL[0] = -0.4; T.elR[0] = -0.4; }
     // idle life: glance around, shift weight
-    const still = sp < 0.2 && !a && !s.aiming && !s.block && !s.climb && !s.perch && !s.sleep && !s.dead && !s.swim && !s.knock && !s.victory && !s.channel;
+    const still = sp < 0.2 && !a && !s.emote && !s.aiming && !s.block && !s.climb && !s.perch && !s.sleep && !s.dead && !s.swim && !s.knock && !s.victory && !s.channel;
     this.idle += ((still ? 1 : 0) - this.idle) * Math.min(1, dt * 1.5);
     if (this.idle > 0.01) {
       const k = this.idle, lt = this.t;
@@ -816,10 +816,19 @@ export class Humanoid {
       T.knL[0] += Math.max(0, Math.sin(lt * 0.42)) * 0.12 * k; T.knR[0] += Math.max(0, -Math.sin(lt * 0.42)) * 0.12 * k;
       if (!this.weaponType || this.weaponType === 'fists') { T.shL[2] += 0.05 * k; T.shR[2] -= 0.05 * k; }
     }
+    // emote: twerk — squat with hands on the knees, hips bouncing
+    if (s.emote && !s.dead) {
+      const k = this.t * 15, b = Math.sin(k), bb = Math.abs(Math.sin(k));
+      hipY = 0.72 - bb * 0.03;
+      T.hips[0] = 0.5 + b * 0.24; T.hips[2] = Math.sin(this.t * 2.4) * 0.05;
+      T.spine[0] = 0.32 - b * 0.12; T.chest[0] = 0.12; T.neck[0] = -0.25; T.head[0] = -0.5 + b * 0.06; T.head[1] = Math.sin(this.t * 1.3) * 0.3;
+      T.thL[0] = -1.5 - b * 0.24; T.thR[0] = -1.5 - b * 0.24; T.thL[2] = 0.22; T.thR[2] = -0.22; T.knL[0] = 1.5; T.knR[0] = 1.5; T.ftL[0] = 0; T.ftR[0] = 0;
+      T.shL[0] = -0.95; T.shR[0] = -0.95; T.shL[2] = 0.28; T.shR[2] = -0.28; T.elL[0] = -0.25; T.elR[0] = -0.25;
+    }
     // aim pitch for chest/head
     if (!s.dead && !s.sleep) { T.chest[0] += -pitch * 0.25; T.head[0] += -pitch * 0.35; }
     // death
-    const r = 1 - Math.exp(-dt * (a ? 22 : 13 + runK * 10));
+    const r = 1 - Math.exp(-dt * (a ? 22 : s.emote ? 32 : 13 + runK * 10));
     for (const n in T) { const c = this.cur[n], t = T[n]; c[0] += (t[0] - c[0]) * r; c[1] += (t[1] - c[1]) * r; c[2] += (t[2] - c[2]) * r; b[n].rotation.set(c[0], c[1], c[2]); }
     b.hips.position.y += (hipY - b.hips.position.y) * r;
     if (roll >= 0 && roll < 1 && !s.dead) { const e = roll * roll * (3 - 2 * roll); b.hips.rotation.x = PI * 2 * e; b.hips.position.y = 0.55 + Math.sin(roll * PI) * 0.15; }

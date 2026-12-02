@@ -82,7 +82,7 @@ export function desertColor(w, x, z, h, nrm, c) {
     }
   }
   if (h < -0.4) { c.copy(srgb(0.6, 0.5, 0.34)); g = 0; }
-  if (onDeck(x, z)) { c.copy(srgb(0.22, 0.15, 0.1)); g = 0; }
+  { const [lx, lz] = shipLocal(x, z); if (Math.abs(lx) < SHIP.L / 2 + 3 && Math.abs(lz) < hullHW(lx) + 3) { c.copy(srgb(0.2, 0.14, 0.1)); g = 0; } } // under and right around the hull: dark like the planks
   return g;
 }
 

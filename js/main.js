@@ -153,6 +153,7 @@ const howToHtml = `<h2>How to Play</h2>
 <kbd>Q</kbd><span>Quick-heal (bandage → splint → medkit)</span>
 <kbd>F / G</kbd><span>Eat food / drink from canteen</span>
 <kbd>T</kbd><span>Climb a tree (stand at the trunk). <kbd>W/S</kbd> climb up/down, <kbd>T</kbd> let go. Perched tributes are hard to spot and mutts can't reach them</span>
+<kbd>H</kbd><span>Emote: twerk (moving, attacking or jumping stops it)</span>
 <kbd>Z</kbd><span>Sleep / wake. Restores your Rest bar. Safer up a tree or next to a campfire</span>
 <kbd>C</kbd><span>In deep water: dive under (arrows can't reach you, but watch your Breath). <kbd>V</kbd> on a swimmer holds them under</span>
 <kbd>Attack a tree</kbd><span>Shakes anyone climbing it. Axes shake hardest; enough shaking knocks a perched tribute down</span>

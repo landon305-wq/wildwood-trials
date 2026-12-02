@@ -396,6 +396,23 @@ export class AudioEngine {
     for (const [at, n, dur] of MEL) { this.horn(mtof(n), t0 + at * spb, dur * spb, 0.1); this.horn(mtof(n - 12), t0 + at * spb, dur * spb, 0.05); }
   }
   // a slow, solemn anthem played while the fallen are shown in the sky
+  // the Capitol's feast call: a brass fanfare over rolling timpani, ending on a held chord and a cymbal swell
+  feastFanfare() {
+    const ctx = this.ctx; if (!ctx) return;
+    const t0 = ctx.currentTime + 0.1, b = 0.16;
+    // timpani roll building up
+    for (let i = 0; i < 14; i++) this.taiko(t0 + i * 0.07, 0.15 + i * 0.03, 95);
+    const start = t0 + 1.0;
+    // fanfare: G4 G4 G4 C5 . E5 G5 . E5 C5 G5 (held)
+    const N = [[67, 0, 1], [67, 1, 1], [67, 2, 1], [72, 3, 2], [76, 5, 1], [79, 6, 2], [76, 8, 1], [72, 9, 1], [79, 10, 6]];
+    for (const [m, at, len] of N) { const t = start + at * b, d = len * b * 0.95; this.horn(mtof(m), t, d, 0.11); this.horn(mtof(m - 12), t, d, 0.05); }
+    // harmony on the final chord and a low brass pedal
+    const fin = start + 10 * b; for (const m of [64, 67, 72]) this.horn(mtof(m), fin, 6 * b, 0.06); this.horn(mtof(48), fin, 6 * b, 0.07);
+    this.taiko(start, 0.9, 80); this.taiko(start + 3 * b, 0.7, 90); this.taiko(start + 6 * b, 0.7, 90); this.taiko(fin, 1.0, 70);
+    // cymbal swell into the last chord
+    { const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); n.buffer = this.noiseBuf; f.type = 'highpass'; f.frequency.value = 5000;
+      n.connect(f); f.connect(g); g.connect(this.music); g.connect(this.verbIn); g.gain.setValueAtTime(0.0001, fin - 0.6); g.gain.exponentialRampToValueAtTime(0.18, fin + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, fin + 2.4); n.start(fin - 0.6); n.stop(fin + 2.5); }
+  }
   anthem(dur) {
     const ctx = this.ctx; if (!ctx) return;
     if (this.playCustom('anthem', { gain: 1, pan: 0 })) return;
@@ -421,6 +438,7 @@ export class AudioEngine {
   }
   play(name, pos = null, vol = 1) {
     const ctx = this.ctx; if (!ctx) return;
+    if (name === 'feast') { this.feastFanfare(); return; }
     const global = ['cannon', 'gong', 'thud', 'bell'].includes(name);
     const sp = this.spatial(pos, global ? 1e9 : { step: 28, parry: 45, bow: 80, bark: 110, caw: 90, howl: 200, growl: 60, mutt_approach: 90, buzz: 40 }[name] || 55); if (!sp) return;
     if (global) { sp.gain = 1; sp.pan = 0; }

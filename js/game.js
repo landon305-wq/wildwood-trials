@@ -207,6 +207,7 @@ export class Game {
     if (this.pressed.KeyG) this.useItem(t, 'canteen');
     if (this.pressed.KeyB) this.useItem(t, 'campfire');
     if (this.pressed.KeyX && t.inv.sel > 0) this.dropWeapon(t, t.inv.sel);
+    if (this.pressed.KeyH) t.emote = !t.emote; // emote: twerk
     this.pressed = {}; this.released = {};
     return c;
   }
@@ -271,6 +272,7 @@ export class Game {
     this.audio.day = this.world.dayFactor;
     this.life.update(dt, this.camera.position, this.world.dayFactor);
     this.updateUnderwater(dt);
+    for (const i of this.items.values()) if (i.float) { i.mesh.position.y = -0.04 + Math.sin(this.time * 1.6 + i.ph) * 0.05; i.mesh.rotation.z = Math.sin(this.time * 1.1 + i.ph) * 0.12; i.mesh.rotation.y += dt * 0.08; }
     this.audio.listener.x = this.camera.position.x; this.audio.listener.z = this.camera.position.z; this.audio.listener.yaw = this.camYaw;
     this.hud.update(dt);
     this.netTick(dt);
@@ -341,6 +343,7 @@ export class Game {
     else { if (t.breath < 40 && t.swim && !t.gasped) { t.gasped = true; this.audio.play('gasp', t.pos); } if (t.breath > 60) t.gasped = false; t.breath = Math.min(100, t.breath + dt * 30); }
     t.crouch = c.crouch && !t.swim;
     const moving = Math.hypot(c.mx, c.mz) > 0.1;
+    if (t.emote && (moving || t.action || t.swim || t.climb || !t.grounded || t.block || t.aiming || c.attack || c.jump || t.sleeping || t.knockT > 0)) t.emote = false;
     const canSprint = c.sprint && moving && t.stam > 4 && !t.inj.leg && !t.crouch && !c.aim && !t.swim && !t.block;
     let speed = canSprint ? 7.6 : t.crouch ? 2.4 : 5.0;
     if (t.inj.leg) speed *= 0.55;
@@ -1269,12 +1272,17 @@ export class Game {
     for (let i = 0; i < 14; i++) out.push({ it: { k: 'p', t: 'pack', n: 1, items: packContents(r, false) }, p: near(10, 22) });
     for (let i = 0; i < 22; i++) out.push({ it: rollSupply(r), p: near(6, 22) });
     for (let i = 0; i < 8; i++) out.push({ it: rollSupply(r), p: near(22, 32) });
+    // desert: weapons and supplies drift on the oasis around the ship
+    if (this.world.biome === 'desert') {
+      const W = this.world, wet = (n, make) => { for (let k = 0, tries = 0; k < n && tries < 400; tries++) { const p = near(8, 29); if (W.waterDepth(p[0], p[1]) < 1.2) continue; out.push({ it: make(), p, float: true }); k++; } };
+      wet(5, () => rollWeapon(r, r() < 0.3 ? 'high' : 'mid')); wet(6, () => ({ k: 'p', t: 'pack', n: 1, items: packContents(r, false) })); wet(9, () => rollSupply(r));
+    }
     this.spawnItems(out);
   }
   spawnItems(list) {
     const add = [];
     // desert: anything that would fall into the oasis is set on the ship's deck instead
-    if (this.world.biome === 'desert') for (const o of list) if (this.world.waterDepth(o.p[0], o.p[1]) > 0.2 && Math.hypot(o.p[0], o.p[1]) < 40) o.p = deckPoint(this.rand);
+    if (this.world.biome === 'desert') for (const o of list) if (!o.float && this.world.waterDepth(o.p[0], o.p[1]) > 0.2 && Math.hypot(o.p[0], o.p[1]) < 40) o.p = deckPoint(this.rand);
     for (const { it, p } of list) {
       const id = 'i' + (this.itemSeq++);
       this.addItem(id, it, p[0], p[1]);
@@ -1285,11 +1293,12 @@ export class Game {
   requestDrop(list) { if (this.isHost) this.spawnItems(list); else this.net?.toHost({ type: 'drop', list }); }
   addItem(id, it, x, z) {
     if (this.items.has(id)) return;
-    const W = this.world, mesh = buildItemMesh(it), y = Math.max(W.heightAt(x, z), W.waterDepth(x, z) > 0.3 ? -0.2 : -99);
+    const W = this.world, mesh = buildItemMesh(it), float = W.waterDepth(x, z) > 0.3, y = float ? -0.04 : W.heightAt(x, z);
     const ring = new THREE.Mesh(RING_GEO, RING_MAT); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; mesh.add(ring);
     mesh.position.set(x, y + 0.02, z); mesh.rotation.y = Math.random() * 6.28;
     this.group.add(mesh);
-    this.items.set(id, { id, it, pos: mesh.position, mesh, ring });
+    if (float) ring.visible = false; // things bob on the surface instead
+    this.items.set(id, { id, it, pos: mesh.position, mesh, ring, float, ph: Math.random() * 6.28 });
   }
   removeItem(id) { const i = this.items.get(id); if (!i) return; this.group.remove(i.mesh); this.items.delete(id); }
   hostPickup(t, id) {
@@ -1503,7 +1512,7 @@ export class Game {
       dead: !t.alive, deadT: t.deadT, limp: t.inj.leg, channel: sim ? !!t.channel : !!(R.flags & 64), hasAmmo: sim ? (t.inv.ammo[t.wdef.ammo] > 0) : !!(R.flags & 128),
       climb: climbing, climbMove: sim ? !!t.climb?.moving : Math.abs(t.vel.y) > 0.2, perch: perched, sleep: t.sleeping && t.alive,
       roll: sim ? (t.rollT > 0 ? 1 - t.rollT / 0.55 : -1) : (t.rRoll ? Math.min(0.999, (this.time - t.rRoll) / 0.55) : -1),
-      dive: t.alive && (sim ? !!t.dive : !!(R.flags & 65536)), knock: t.alive && t.knockT > 0, charge: t.charge > 0.3 ? Math.min(1, (t.charge - 0.3) / 0.5) : 0, throwAim: t.throwAimT > 0.1, flinch: t.flinchT > 0 ? 1 : 0,
+      emote: t.alive && (sim ? !!t.emote : !!(R.flags & 262144)), dive: t.alive && (sim ? !!t.dive : !!(R.flags & 65536)), knock: t.alive && t.knockT > 0, charge: t.charge > 0.3 ? Math.min(1, (t.charge - 0.3) / 0.5) : 0, throwAim: t.throwAimT > 0.1, flinch: t.flinchT > 0 ? 1 : 0,
     });
     const wm = m.weapon; if (wm && wm.userData.string) { const pos = wm.userData.string.geometry.attributes.position; pos.setZ(1, -wm.userData.D - t.draw * 0.42); pos.needsUpdate = true; }
     const dc = t.pos.distanceTo(this.camera.position);
@@ -1740,13 +1749,13 @@ export class Game {
       this.announce('A toxic fog rolls in', 'Stay out of the green mist. It poisons all who breathe it.', 'hiss');
     }
     if (this.fog && T > this.fog.until) this.fog = null;
-    if (T > FEAST.announce && once('feastA')) this.announce('A feast at the Cornucopia', 'In 30 seconds, supplies everyone needs will appear at the center.', 'bell');
+    if (T > FEAST.announce && once('feastA')) this.announce('A feast at the Cornucopia', 'In 30 seconds, supplies everyone needs will appear at the center.', 'feast');
     if (T > FEAST.t && once('feast')) {
       const r = this.rand, out = [];
       for (let i = 0; i < 8; i++) out.push({ it: { k: 'p', t: 'pack', n: 1, items: packContents(r, true) }, p: [-7 + r() * 6, (r() - 0.5) * 6] });
       for (let i = 0; i < 1; i++) { const w = rollWeapon(r, 'high'); out.push({ it: w, p: [-4 + r() * 4, (r() - 0.5) * 4] }); const am = ammoFor(w.t, r); if (am) out.push({ it: am, p: [-3, (r() - 0.5) * 4] }); }
       out.push({ it: { k: 'r', t: 'scale', n: 1 }, p: [-5, 0] });
-      this.spawnItems(out); this.announce('The Feast has begun', 'Supplies wait at the Cornucopia.', 'bell');
+      this.spawnItems(out); this.announce('The Feast has begun', 'Supplies wait at the Cornucopia.', 'feast');
     }
     // isolation herders: stray too far from everyone and something comes to drive you back
     const lim = this.isoLimit();
@@ -2142,7 +2151,7 @@ export class Game {
     let f = 0; if (t.crouch) f |= 1; if (t.block) f |= 2; if (t.swim) f |= 4; if (t.alive) f |= 8; if (t.grounded) f |= 16; if (t.aiming) f |= 32; if (t.channel) f |= 64;
     const wd = t.wdef; if (wd.ammo && t.inv.ammo[wd.ammo] > 0) f |= 128;
     if (t.sleeping) f |= 256; if (t.climb && !t.climb.perched) f |= 512; if (t.perched) f |= 1024;
-    if (t.knockT > 0) f |= 2048; if (t.charge > 0.3) f |= 4096; if (t.throwAimT > 0.1) f |= 8192; if (t.flinchT > 0) f |= 16384; if (t.rollT > 0) f |= 32768; if (t.dive) f |= 65536; if (t.camo > 0) f |= 131072;
+    if (t.knockT > 0) f |= 2048; if (t.charge > 0.3) f |= 4096; if (t.throwAimT > 0.1) f |= 8192; if (t.flinchT > 0) f |= 16384; if (t.rollT > 0) f |= 32768; if (t.dive) f |= 65536; if (t.camo > 0) f |= 131072; if (t.emote) f |= 262144;
     return [t.id, r2(t.pos.x), r2(t.pos.y), r2(t.pos.z), r3(t.yaw), r3(t.pitch), f, a ? ANIMS.indexOf(a.anim) + 1 : 0, a ? r3(a.t) : 0, a ? r3(a.dur) : 0, t.weapon.t, Math.round(t.hp), t.kills, r3(t.draw), t.armor.body?.t || 0, t.armor.head ? 1 : 0];
   }
   unpack(t, d) {
