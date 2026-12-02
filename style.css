@@ -179,3 +179,12 @@ input[type=range]{accent-color:var(--gold);width:180px}
 
 #uwOverlay{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;transition:opacity .25s;background:radial-gradient(ellipse at 50% 35%,rgba(40,140,150,0) 35%,rgba(4,40,48,.6) 100%),linear-gradient(180deg,rgba(120,200,200,.10),rgba(0,30,40,.25))}
 #uwOverlay.on{opacity:1}
+
+.faceRow{display:flex;gap:14px;align-items:center;margin:4px 0 10px}
+#facePrev{width:150px;height:150px;border-radius:50%;border:2px solid rgba(232,200,120,.7);flex:none;background:#16201a}
+.faceCtl{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.faceCtl .fs{display:flex;align-items:center;gap:8px;font-size:12px;opacity:.9}
+.faceCtl .fs span{width:84px;flex:none}
+.faceCtl input[type=range]{flex:1;min-width:0;accent-color:#e8c878}
+.faceCtl .btn{align-self:flex-start;margin-top:4px;padding:6px 12px;font-size:12px}
+@media (max-width:520px){.faceRow{flex-direction:column}}

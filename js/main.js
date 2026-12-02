@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { World } from './world.js';
-import { Humanoid, randomLook, SKIN_TONES, HAIR_COLORS, OUTFIT_COLORS, HAIR_STYLES } from './character.js';
+import { Humanoid, randomLook, SKIN_TONES, HAIR_COLORS, OUTFIT_COLORS, HAIR_STYLES, EYE_COLORS, faceParams, buildOf, renderFace } from './character.js';
 import { setWeaponEnv } from './weapons.js';
 import { AudioEngine } from './audio.js';
 import { Net } from './net.js';
@@ -195,7 +195,14 @@ function settingsPanel(onClose) {
 function customize() {
   const s = app.settings, L = s.look;
   const sw = (key, list) => `<div class="swatches" data-key="${key}">${list.map(c => `<button class="swatch ${L[key] === c ? 'on' : ''}" style="background:${c}" data-v="${c}" aria-label="${c}"></button>`).join('')}</div>`;
+  const E = faceParams(L, buildOf(L)), FV = (k) => (L.face && typeof L.face[k] === 'number') ? L.face[k] : E[k];
+  const SL = [['wid', 'Face width', 0.92, 1.08], ['jawW', 'Jaw', 0.78, 1.3], ['noseL', 'Nose length', 0.84, 1.2], ['noseW', 'Nose width', 0.75, 1.35], ['lipF', 'Lips', 0.7, 1.5], ['ex', 'Eye spacing', 0.029, 0.0355]];
   panel(`<h2>Customize Tribute</h2>
+  <div class="faceRow"><canvas id="facePrev" width="256" height="256"></canvas><div class="faceCtl">
+    ${SL.map(([k, n, a, b]) => `<label class="fs"><span>${n}</span><input type="range" data-face="${k}" min="${a}" max="${b}" step="${(b - a) / 100}" value="${FV(k)}"></label>`).join('')}
+    <button class="btn ghost" id="cFace">New face</button>
+  </div></div>
+  <div class="row"><label>Eyes</label><div class="swatches" data-key="eyeColor">${EYE_COLORS.map(c => `<button class="swatch ${L.eyeColor === c ? 'on' : ''}" style="background:${c}" data-v="${c}" aria-label="eye colour ${c}"></button>`).join('')}</div></div>
   <div class="row"><label>Name</label><input type="text" id="cName" maxlength="16" value="${escAttr(s.name)}"></div>
   <div class="row"><label>Build</label><div class="chips" data-key="body"><button class="chip ${L.body !== 'f' ? 'on' : ''}" data-v="m">Broad</button><button class="chip ${L.body === 'f' ? 'on' : ''}" data-v="f">Slim</button></div></div>
   <div class="row"><label>Skin</label>${sw('skin', SKIN_TONES)}</div>
@@ -210,8 +217,14 @@ function customize() {
     const key = b.parentElement.dataset.key; if (!key) return;
     L[key] = key === 'sleeves' ? b.dataset.v === '1' : b.dataset.v;
     [...b.parentElement.children].forEach(c => c.classList.toggle('on', c === b));
-    saveSettings(); buildPreview();
+    saveSettings(); buildPreview(); drawFace();
   };
+  // live face preview
+  let pend = false;
+  const drawFace = () => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; try { const c = renderFace(L, renderer, 256, 0x16201a, true); $('facePrev')?.getContext('2d').drawImage(c, 0, 0); } catch (e) { console.warn(e); } }); };
+  drawFace();
+  $('panelBody').oninput = (e) => { const k = e.target.dataset && e.target.dataset.face; if (!k) return; L.face = L.face || {}; L.face[k] = +e.target.value; saveSettings(); drawFace(); clearTimeout(customize.pt); customize.pt = setTimeout(buildPreview, 250); };
+  $('cFace').onclick = () => { L.seed = Math.random(); delete L.face; saveSettings(); buildPreview(); customize(); };
   $('cName').oninput = (e) => { s.name = e.target.value.trim().slice(0, 16) || 'Tribute'; saveSettings(); };
   $('cRand').onclick = () => { s.look = randomLook(); saveSettings(); buildPreview(); customize(); };
   $('cDone').onclick = closePanel;

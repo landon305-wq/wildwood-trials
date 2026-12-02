@@ -698,8 +698,17 @@ export class World {
       const P = curve.getPointAt(i);
       this.addCollider(P.x - 6, P.z, rad(i) * 0.95, 20, 'h');
     }
-    // mouth walls (left/right of opening)
-    for (let k = -1; k <= 1; k += 2) for (let i = 0; i < 4; i++) this.addCollider(-6 + i * 1.6, k * 4.2, 0.6, 20, 'h');
+    // solid side walls along the open front of the horn: overlapping posts every metre on both sides, so nobody can walk through the gold
+    { const L = curve.getLength(), tmp = new THREE.Vector3();
+      for (let d = 0; d / L <= 0.34; d += 0.9) {
+        const t = d / L, P = curve.getPointAt(t), T = curve.getTangentAt(t, tmp), R = rad(t);
+        const sx = -T.z, sz = T.x, sl = Math.hypot(sx, sz) || 1;
+        for (const k of [-1, 1]) {
+          const ox = k * sx / sl, oz = k * sz / sl;
+          this.addCollider(P.x - 6 + ox * R * 0.72, P.z + oz * R * 0.72, 0.6, 20, 'h');            // inner row: keeps you inside the horn
+          this.addCollider(P.x - 6 + ox * (R - 0.2), P.z + oz * (R - 0.2), 0.32, 20, 'h');          // outer row: keeps you out of the gold
+        }
+      } }
 
     // spawn plates
     this.plates = [];

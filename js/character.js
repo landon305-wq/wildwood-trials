@@ -241,14 +241,14 @@ function addRim(m, skin) {
 
 // ---------- realistic head: a sculpted head mesh, a painted face texture and textured eyeballs ----------
 const FACE_COL = '#fefefe', EYE_COL = '#fdfdfd';
-const EYE_COLORS = ['#5a3a1e', '#3d2614', '#6b4a24', '#4f5a2a', '#3f6a6a', '#46607e', '#6c6e70', '#2a1a10'];
+export const EYE_COLORS = ['#5a3a1e', '#3d2614', '#6b4a24', '#4f5a2a', '#3f6a6a', '#46607e', '#6c6e70', '#2a1a10'];
 function hash01(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 100000) / 100000; }
 function seeded(seed) { let s = Math.floor(seed * 2147483646) + 1; return () => (s = s * 16807 % 2147483647) / 2147483647; }
 const HEAD_DROP = 0.035;
 const HC = [0, 1.75, 0.005], HR = [0.083, 0.119, 0.104]; // head centre and radii
 const G2 = (dx, dy, sx, sy) => Math.exp(-(dx * dx) / sx - (dy * dy) / sy);
 // every tribute gets their own face: proportions are drawn from a seed stored in their look
-function faceParams(L, F) {
+export function faceParams(L, F) {
   const seed = L.seed ?? hash01([L.skin, L.hair, L.shirt, L.pants, L.style, L.body, L.sleeves].join('|'));
   const R = seeded(seed), r = (a, b) => a + (b - a) * R();
   return {
@@ -262,6 +262,26 @@ function faceParams(L, F) {
     chin: r(0.6, 1.4), cheek: r(0.4, 1.5), earS: r(0.86, 1.14),
     neckW: r(1.2, 1.32) * (F < 0.5 ? 1.06 : 0.95),
   };
+}
+// adjustments a player made in Customize override the seeded values
+function faceParamsFor(L, F) { const E = faceParams(L, F); if (L.face) for (const k in L.face) if (k in E && typeof L.face[k] === 'number') E[k] = L.face[k]; return E; }
+export function buildOf(L) { return L && L.body ? (L.body === 'f' ? 1 : 0) : (['long', 'ponytail', 'braid'].includes(L && L.style) ? 1 : 0); }
+// a lit head-and-shoulders render of a tribute, used for the sky portraits and the Customize preview
+let FACE_RT = null;
+export function renderFace(look, renderer, S = 256, bg = 0x0b1830, close = false) {
+  const rt = FACE_RT && FACE_RT.width === S ? FACE_RT : (FACE_RT = new THREE.WebGLRenderTarget(S, S)); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  const sc = new THREE.Scene(); sc.background = new THREE.Color(bg);
+  const h = new Humanoid(look || {}); h.update(0.016, { speed: 0, grounded: true, pitch: 0 }); sc.add(h.obj);
+  sc.add(new THREE.HemisphereLight(0xfff4ea, 0x4a3a32, 1.3)); const dl = new THREE.DirectionalLight(0xfff0e0, 3.0); dl.position.set(0.9, 2.4, 1.6); sc.add(dl);
+  const fl = new THREE.DirectionalLight(0xffe8d8, 0.9); fl.position.set(-1.2, 1.8, 1.4); sc.add(fl); const rl = new THREE.DirectionalLight(0xbcd0ff, 1.8); rl.position.set(-0.8, 2.2, -1.2); sc.add(rl);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 10);
+  if (close) { cam.position.set(0.14, 1.72, 0.62); cam.lookAt(0, 1.675, 0); } else { cam.position.set(0.17, 1.69, 0.98); cam.lookAt(0, 1.61, 0); }
+  const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(sc, cam); renderer.setRenderTarget(prev);
+  const px = new Uint8Array(S * S * 4); renderer.readRenderTargetPixels(rt, 0, 0, S, S, px);
+  const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), img = x.createImageData(S, S);
+  for (let y = 0; y < S; y++) img.data.set(px.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
+  x.putImageData(img, 0, 0); h.mesh.geometry.dispose();
+  return c;
 }
 function headGeometry(E) {
   const F = E.F;
@@ -316,7 +336,7 @@ function headGeometry(E) {
 }
 const FACE_CACHE = new Map();
 function faceTexture(L, F, E) {
-  const key = [L.skin, L.hair, L.eyeColor, F, E.seed].join('|'); if (FACE_CACHE.has(key)) return FACE_CACHE.get(key);
+  const key = [L.skin, L.hair, L.eyeColor, F, E.seed, E.ex, E.eyeR, E.brow, E.noseL, E.noseW, E.mw, E.my].join('|'); if (FACE_CACHE.has(key)) return FACE_CACHE.get(key);
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
   const R = seeded((E.seed * 7.31) % 1 || 0.5);
   const P = (fx, fy) => [(0.5 + fx / 0.21) * S, (0.5 - fy / 0.26) * S], PX = S / 0.21, PY = S / 0.26;
@@ -456,7 +476,7 @@ export class Humanoid {
     const C = (r, l, rs = 14) => new THREE.CapsuleGeometry(r, l, 6, rs);
     const Cy = (a, b, h, s = 16) => new THREE.CylinderGeometry(a, b, h, s);
     const F = (look && look.body) ? (look.body === 'f' ? 1 : 0) : (['long', 'ponytail', 'braid'].includes(L.style) ? 1 : 0);
-    const E = faceParams(L, F), ER = E.eyeR, EX = E.ex;
+    const E = faceParamsFor(L, F), ER = E.eyeR, EX = E.ex;
     const parts = [
       ...bodyLofts(L, F, E, { shirt: L.shirt, pants: L.pants, skin: L.skin, boot: L.boot }),
       [Cy(0.172 + 0.02 * F, 0.17 + 0.02 * F, 0.055, 28), 'hips', L.belt, [0, 1.045, 0], null, [1, 1, 0.72]],
