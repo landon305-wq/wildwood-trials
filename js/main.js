@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { World } from './world.js';
-import { Humanoid, randomLook, SKIN_TONES, HAIR_COLORS, OUTFIT_COLORS, HAIR_STYLES, EYE_COLORS, faceParams, buildOf, renderFace } from './character.js';
+import { Humanoid, randomLook, SKIN_TONES, HAIR_COLORS, OUTFIT_COLORS, HAIR_STYLES, BEARD_STYLES, EYE_COLORS, faceParams, buildOf, renderFace } from './character.js';
 import { setWeaponEnv } from './weapons.js';
 import { AudioEngine } from './audio.js';
 import { Net } from './net.js';
@@ -209,6 +209,7 @@ function customize() {
   <div class="row"><label>Skin</label>${sw('skin', SKIN_TONES)}</div>
   <div class="row"><label>Hair color</label>${sw('hair', HAIR_COLORS)}</div>
   <div class="row"><label>Hair style</label><div class="chips" data-key="style">${HAIR_STYLES.map(h => `<button class="chip ${L.style === h ? 'on' : ''}" data-v="${h}">${h}</button>`).join('')}</div></div>
+  <div class="row"><label>Facial hair</label><div class="chips" data-key="beard">${BEARD_STYLES.map(h => `<button class="chip ${(L.beard || 'none') === h ? 'on' : ''}" data-v="${h}">${h}</button>`).join('')}</div></div>
   <div class="row"><label>Jacket</label>${sw('shirt', OUTFIT_COLORS)}</div>
   <div class="row"><label>Trousers</label>${sw('pants', ['#3b3326', '#2a2e33', '#4a3b2a', '#30362b', '#232323', '#4a4038'])}</div>
   <div class="row"><label>Sleeves</label><div class="chips" data-key="sleeves"><button class="chip ${L.sleeves ? 'on' : ''}" data-v="1">Long</button><button class="chip ${!L.sleeves ? 'on' : ''}" data-v="0">Short</button></div></div>
@@ -333,7 +334,9 @@ async function hostLobby() {
 function sanitizeLook(l) {
   const ok = (v, list) => list.includes(v) ? v : list[0];
   l = l || {};
-  return { skin: ok(l.skin, SKIN_TONES), hair: ok(l.hair, HAIR_COLORS), shirt: ok(l.shirt, OUTFIT_COLORS), pants: /^#[0-9a-f]{6}$/i.test(l.pants) ? l.pants : '#3b3326', style: ok(l.style, HAIR_STYLES), sleeves: !!l.sleeves };
+  const face = {}; if (l.face && typeof l.face === 'object') for (const k of ['wid', 'jawW', 'noseL', 'noseW', 'lipF', 'ex']) { const v = +l.face[k]; if (Number.isFinite(v)) face[k] = Math.max(0.02, Math.min(1.6, v)); }
+  return { skin: ok(l.skin, SKIN_TONES), hair: ok(l.hair, HAIR_COLORS), shirt: ok(l.shirt, OUTFIT_COLORS), pants: /^#[0-9a-f]{6}$/i.test(l.pants) ? l.pants : '#3b3326', style: ok(l.style, HAIR_STYLES), sleeves: !!l.sleeves,
+    body: l.body === 'f' ? 'f' : 'm', seed: Number.isFinite(+l.seed) ? +l.seed % 1 : 0.5, eyeColor: EYE_COLORS.includes(l.eyeColor) ? l.eyeColor : undefined, beard: BEARD_STYLES.includes(l.beard) ? l.beard : 'none', face };
 }
 function joinLobby() {
   panel(`<h2>Join Private Lobby</h2><p class="muted">Enter the 5-character code from your host.</p>

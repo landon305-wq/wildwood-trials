@@ -11,12 +11,12 @@ const _eGrip = new THREE.Euler(Math.PI / 2, 0, 0);
 export const SKIN_TONES = ['#f1c9a5', '#e0ac7e', '#c68a5a', '#a86b3d', '#7d4a26', '#55331a'];
 export const HAIR_COLORS = ['#1b1410', '#3b2414', '#6b4423', '#a8763e', '#d9b46a', '#8c2f1a', '#c9c3b8', '#2b2b33'];
 export const OUTFIT_COLORS = ['#2f5d3a', '#24476b', '#7a2e2a', '#5b4a2f', '#3c3c44', '#6b5a8a', '#2e6b66', '#8a6a1f', '#4a2f2a', '#1f2a24'];
-export const HAIR_STYLES = ['short', 'long', 'ponytail', 'buzz', 'braid'];
 
 export function randomLook(r = Math.random) {
   const pick = (a) => a[Math.floor(r() * a.length)];
   const body = r() < 0.5 ? 'f' : 'm', seed = r();
-  return { skin: pick(SKIN_TONES), hair: pick(HAIR_COLORS), shirt: pick(OUTFIT_COLORS), pants: pick(['#3b3326', '#2a2e33', '#4a3b2a', '#30362b', '#232323']), style: body === 'f' ? pick(['long', 'ponytail', 'braid', 'short']) : pick(['short', 'buzz', 'short', 'long', 'ponytail']), sleeves: r() < 0.6, body, seed };
+  return { skin: pick(SKIN_TONES), hair: pick(HAIR_COLORS), shirt: pick(OUTFIT_COLORS), pants: pick(['#3b3326', '#2a2e33', '#4a3b2a', '#30362b', '#232323']), style: body === 'f' ? pick(['long', 'ponytail', 'braid', 'bun', 'bob', 'curly', 'locs', 'short']) : pick(['short', 'buzz', 'curly', 'locs', 'mohawk', 'long', 'ponytail', 'short']), sleeves: r() < 0.6, body, seed,
+    beard: body === 'f' ? 'none' : pick(['none', 'none', 'stubble', 'stubble', 'mustache', 'goatee', 'beard', 'beard']) };
 }
 
 const BONES = [
@@ -336,7 +336,7 @@ function headGeometry(E) {
 }
 const FACE_CACHE = new Map();
 function faceTexture(L, F, E) {
-  const key = [L.skin, L.hair, L.eyeColor, F, E.seed, E.ex, E.eyeR, E.brow, E.noseL, E.noseW, E.mw, E.my].join('|'); if (FACE_CACHE.has(key)) return FACE_CACHE.get(key);
+  const key = [L.skin, L.hair, L.eyeColor, L.beard, F, E.seed, E.ex, E.eyeR, E.brow, E.noseL, E.noseW, E.mw, E.my].join('|'); if (FACE_CACHE.has(key)) return FACE_CACHE.get(key);
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
   const R = seeded((E.seed * 7.31) % 1 || 0.5);
   const P = (fx, fy) => [(0.5 + fx / 0.21) * S, (0.5 - fy / 0.26) * S], PX = S / 0.21, PY = S / 0.26;
@@ -350,7 +350,23 @@ function faceTexture(L, F, E) {
   for (const s of [-1, 1]) { blob(s * 0.052, -0.022, 62, 'rgba(190,70,60,0.16)'); blob(s * E.ex, -0.004, 34, 'rgba(70,35,45,0.2)'); blob(s * E.ex, 0.022, 40, 'rgba(50,30,25,0.16)'); blob(s * 0.012, 0.002, 18, 'rgba(60,40,40,0.12)'); }
   blob(0, -0.028, 30, 'rgba(200,80,70,0.16)'); blob(0, 0.06, 90, 'rgba(255,240,225,0.07)'); blob(0, -0.1, 50, 'rgba(160,80,70,0.08)');
   // stubble on some of the broad builds
-  if (F < 0.5 && R() < 0.55) for (let i = 0; i < 5200; i++) { const fx = (R() - 0.5) * 0.17, fy = -0.03 - R() * 0.1; if (Math.abs(fx) < 0.03 && fy > -0.078 && fy < -0.045) continue; if (Math.hypot(fx / 0.085, (fy + 0.05) / 0.08) > 1.1) continue; const [px, py] = P(fx, fy); x.fillStyle = rgba(skin.clone().multiplyScalar(0.55).lerp(hair, 0.35), 0.08 + R() * 0.1); x.fillRect(px, py, 1.2, 1.2); }
+  if (L.beard ? (L.beard === 'stubble' || L.beard === 'beard' || L.beard === 'goatee') : (F < 0.5 && R() < 0.55)) for (let i = 0; i < 5200; i++) { const fx = (R() - 0.5) * 0.17, fy = -0.03 - R() * 0.1; if (Math.abs(fx) < 0.03 && fy > -0.078 && fy < -0.045) continue; if (Math.hypot(fx / 0.085, (fy + 0.05) / 0.08) > 1.1) continue; const [px, py] = P(fx, fy); x.fillStyle = rgba(skin.clone().multiplyScalar(0.55).lerp(hair, 0.35), 0.08 + R() * 0.1); x.fillRect(px, py, 1.2, 1.2); }
+  // facial hair, painted hair by hair with soft edges (mustache, goatee, full beard)
+  if (L.beard === 'mustache' || L.beard === 'goatee' || L.beard === 'beard') {
+    const bcol = hair.clone().multiplyScalar(0.85), sm = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const lips = (fx, fy) => sm(0.03, 0.022, Math.abs(fx) / E.mw) * sm(-0.041 - E.my, -0.046 - E.my, fy) * sm(-0.075 - E.my, -0.069 - E.my, fy);
+    const must = (fx, fy) => sm(0.036, 0.026, Math.abs(fx)) * sm(-0.037 - E.my, -0.042 - E.my, fy) * sm(-0.056 - E.my, -0.05 - E.my, fy);
+    const chin = (fx, fy) => sm(0.033, 0.021, Math.abs(fx)) * sm(-0.068, -0.078, fy);
+    const full = (fx, fy) => { const ax = Math.abs(fx), top = -0.028 + (ax - 0.03) * 0.45; return Math.max(sm(top + 0.008, top - 0.008, fy) * sm(0.1, 0.085, ax), sm(0.06, 0.068, ax) * sm(0.028, 0.018, fy) * sm(-0.06, -0.04, fy)); };
+    const mask = L.beard === 'mustache' ? must : L.beard === 'goatee' ? (fx, fy) => Math.max(must(fx, fy), chin(fx, fy)) * (1 - lips(fx, fy)) : (fx, fy) => Math.max(full(fx, fy), must(fx, fy)) * (1 - lips(fx, fy));
+    const n = L.beard === 'beard' ? 16000 : 6000;
+    for (let i = 0; i < n; i++) {
+      const fx = (R() - 0.5) * 0.2, fy = 0.03 - R() * 0.15, m = mask(fx, fy); if (m <= 0.02 || R() > m) continue;
+      const [px, py] = P(fx, fy), len = (L.beard === 'beard' ? 5 : 3.5) * (0.6 + R() * 0.7), lean = fx * 30;
+      x.strokeStyle = rgba(bcol.clone().multiplyScalar(0.75 + R() * 0.45), 0.55 + R() * 0.4); x.lineWidth = 0.8 + R() * 0.9;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + lean * 0.12 + (R() - 0.5) * 1.5, py + len); x.stroke();
+    }
+  }
   // freckles and moles
   if (R() < 0.4) for (let i = 0; i < 260; i++) { const fx = (R() - 0.5) * 0.15, fy = (R() - 0.6) * 0.07; const [px, py] = P(fx, fy); x.fillStyle = `rgba(110,60,35,${0.15 + R() * 0.3})`; x.beginPath(); x.arc(px, py, 0.8 + R() * 2.2, 0, 7); x.fill(); }
   for (let i = 0; i < 3; i++) { const [px, py] = P((R() - 0.5) * 0.16, (R() - 0.6) * 0.16); x.fillStyle = 'rgba(70,40,25,0.55)'; x.beginPath(); x.arc(px, py, 1.5 + R() * 1.5, 0, 7); x.fill(); }
@@ -412,6 +428,137 @@ function eyeTexture(col) {
   x.strokeStyle = 'rgba(10,10,10,0.6)'; x.lineWidth = 2; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke();
   x.fillStyle = '#050505'; x.beginPath(); x.arc(cx, cy, 8.5, 0, 7); x.fill();
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; EYE_CACHE.set(col, tex); return tex;
+}
+
+
+// ---------- hair: strand textures, a scalp shell with a ragged hairline, cards, sheets, tubes, curls ----------
+export const HAIR_STYLES = ['short', 'buzz', 'bob', 'long', 'ponytail', 'bun', 'braid', 'curly', 'locs', 'mohawk'];
+export const BEARD_STYLES = ['none', 'stubble', 'mustache', 'goatee', 'beard'];
+const HAIRCARD_COL = '#fcfbfa';
+let HAIR_TEX = null, CARD_TEX = null;
+// opaque hair: thousands of fine, slightly wavy strands, darker at the roots, with clumping and highlights
+function hairStrandTex() {
+  if (HAIR_TEX) return HAIR_TEX;
+  const W = 512, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), R = seeded(0.4242);
+  x.fillStyle = 'rgb(120,120,120)'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 4200; i++) {
+    const x0 = R() * W, wav = (R() - 0.5) * 18, len = H * (0.5 + R() * 0.6), y0 = -R() * H * 0.3, b = 70 + R() * 170, w = 0.6 + R() * 1.3;
+    x.strokeStyle = `rgba(${b},${b},${b},${0.35 + R() * 0.5})`; x.lineWidth = w;
+    for (const dx of [0, -W, W]) { x.beginPath(); x.moveTo(x0 + dx, y0); x.bezierCurveTo(x0 + dx + wav, y0 + len * 0.33, x0 + dx - wav, y0 + len * 0.66, x0 + dx + wav * 0.5, y0 + len); x.stroke(); }
+  }
+  // clumps: soft vertical light/dark bands
+  for (let i = 0; i < 40; i++) { const cx = R() * W, cw = 6 + R() * 18, g = x.createLinearGradient(cx - cw, 0, cx + cw, 0), a = R() < 0.5 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.14)'; g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, a); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(cx - cw, 0, cw * 2, H); }
+  // darker roots at the top
+  const rg = x.createLinearGradient(0, 0, 0, H * 0.35); rg.addColorStop(0, 'rgba(0,0,0,0.35)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = rg; x.fillRect(0, 0, W, H);
+  HAIR_TEX = new THREE.CanvasTexture(c); HAIR_TEX.wrapS = HAIR_TEX.wrapT = THREE.RepeatWrapping; HAIR_TEX.repeat.set(3, 1); HAIR_TEX.anisotropy = 8;
+  return HAIR_TEX;
+}
+// hair cards: a lock of strands, solid at the root, splitting into separate tapering tips (alpha-tested)
+function hairCardTex() {
+  if (CARD_TEX) return CARD_TEX;
+  const W = 128, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), R = seeded(0.1717);
+  x.clearRect(0, 0, W, H);
+  const root = x.createLinearGradient(0, 0, 0, H * 0.25); root.addColorStop(0, 'rgba(110,110,110,1)'); root.addColorStop(1, 'rgba(110,110,110,0)'); x.fillStyle = root; x.fillRect(W * 0.12, 0, W * 0.76, H * 0.25);
+  for (let i = 0; i < 70; i++) {
+    const x0 = W * (0.15 + R() * 0.7), x1 = W * (R() * 1.0), len = H * (0.55 + R() * 0.45), b = 80 + R() * 160;
+    const g = x.createLinearGradient(0, 0, 0, len); g.addColorStop(0, `rgba(${b},${b},${b},1)`); g.addColorStop(0.75, `rgba(${b},${b},${b},0.9)`); g.addColorStop(1, `rgba(${b},${b},${b},0)`);
+    x.strokeStyle = g; x.lineWidth = 1.5 + R() * 3; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(x0, 0); x.bezierCurveTo(x0 + (R() - 0.5) * 20, len * 0.4, x1 + (R() - 0.5) * 20, len * 0.75, x1, len); x.stroke();
+  }
+  CARD_TEX = new THREE.CanvasTexture(c); CARD_TEX.anisotropy = 8;
+  return CARD_TEX;
+}
+function setColor(g, col) { const n = g.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
+// give a geometry built in absolute coordinates its own head → chest skin weights (for hair that reaches the back)
+function preskin(g, y0 = 1.64, y1 = 1.54) {
+  const p = g.attributes.position, n = p.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { const k = sstep(y0, y1, p.getY(i)); si[i * 4] = BI.head; si[i * 4 + 1] = BI.chest; sw[i * 4] = 1 - k; sw[i * 4 + 1] = k; }
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.userData.preSkinned = true;
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+  return g;
+}
+// the scalp shell: a cap whose lower edge breaks into strand points, with grooves following the strands
+function scalpCap(theta = 0.52, jag = 0.06, grooves = 0.012, seed = 0.3) {
+  const g = new THREE.SphereGeometry(1, 48, 18, 0, PI * 2, 0, PI * theta), p = g.attributes.position, R = seeded(seed), cols = [];
+  for (let j = 0; j <= 48; j++) cols.push(R());
+  for (let i = 0; i < p.count; i++) {
+    const col = i % 49, row = Math.floor(i / 49), last = row >= 17, x = p.getX(i), y = p.getY(i), z = p.getZ(i), ph = Math.atan2(z, x);
+    let s = 1 + grooves * Math.sin(ph * 26 + y * 6) * Math.min(1, row / 4);
+    let dy = 0; if (last) dy = -jag * (0.3 + 0.7 * cols[col % 48]) * (col % 2 ? 0.6 : 1); else if (row === 16) dy = -jag * 0.25 * cols[col % 48];
+    p.setXYZ(i, x * s, y * s + dy, z * s);
+  }
+  g.computeVertexNormals(); return g;
+}
+// a bent, tapering lock of hair (card) hanging from its root at the origin
+function hairCard(w, len, bend = 0.02, curl = 0) {
+  const g = new THREE.PlaneGeometry(w, len, 2, 10), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const t = (len / 2 - p.getY(i)) / len, x = p.getX(i) * (1 - t * 0.45); p.setXYZ(i, x + Math.sin(t * PI * 2) * curl, -t * len, bend * t * t + Math.abs(x) * 0.25); }
+  g.computeVertexNormals(); return g;
+}
+// an open sheet of hair following the back and sides of the head down to the shoulders
+function hairSheet(rings, a0, a1, seg = 28) {
+  const pos = [], uv = [], idx = [];
+  rings.forEach(([y, rx, rz, cz], i) => { for (let j = 0; j <= seg; j++) { const a = a0 + (a1 - a0) * j / seg, jag = i === rings.length - 1 ? -0.025 * ((j * 7919) % 5) / 4 : 0; pos.push(Math.sin(a) * rx, y + jag, cz + Math.cos(a) * rz); uv.push(j / seg * 2, 1 - i / (rings.length - 1)); } });
+  for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < seg; j++) { const a = i * (seg + 1) + j, b = a + seg + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+// a tapering tube along a curve (ponytails, locs)
+function hairTube(points, r0, r1, radial = 8) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), segs = 16;
+  const g = new THREE.TubeGeometry(curve, segs, 1, radial, false), p = g.attributes.position, fr = curve.computeFrenetFrames(segs, false);
+  for (let i = 0; i <= segs; i++) { const t = i / segs, c = curve.getPointAt(t), r = r0 + (r1 - r0) * t; for (let j = 0; j <= radial; j++) { const k = i * (radial + 1) + j; const v = new THREE.Vector3(p.getX(k), p.getY(k), p.getZ(k)).sub(c).multiplyScalar(r); p.setXYZ(k, c.x + v.x, c.y + v.y, c.z + v.z); } }
+  g.computeVertexNormals(); return g;
+}
+function hairParts(L, F, E) {
+  const out = [], H = L.hair, w = E.wid, st = L.style || 'short', R = seeded((E.seed * 3.7) % 1 || 0.6);
+  const S = (r, a = 12, b = 10) => new THREE.SphereGeometry(r, a, b);
+  const capAt = (geo, sc = [0.82, 1.08, 1.04], y = 1.766, z = -0.012) => out.push([geo, 'head', H, [0, y, z], [-0.42, 0, 0], [0.124 * sc[0] * w, 0.124 * sc[1], 0.124 * sc[2]]]);
+  const card = (geo, pos, rot) => out.push([geo, 'head', HAIRCARD_COL, pos, rot]);
+  const fringe = (n, len, spread, sweep) => { for (let i = 0; i < n; i++) { const t = (i / (n - 1) - 0.5), x = t * spread * w; card(hairCard(0.045, len * (0.8 + R() * 0.4), 0.012), [x, 1.818 - Math.abs(t) * 0.012, 0.086 - Math.abs(t) * 0.03], [-0.35, t * 0.5, sweep + t * 0.3]); } };
+  const sideLocks = (len) => { for (const s of [-1, 1]) for (let k = 0; k < 2; k++) card(hairCard(0.05, len, 0.02, 0.006), [s * (0.078 + k * 0.01) * w, 1.79, 0.03 - k * 0.03], [-0.08, s * 0.25, s * 0.06]); };
+  const sheet = (bottom, a = 2.2, flare = 1.25) => { const rx = 0.094 * w, rz = 0.112; const rings = [[1.8, rx, rz, -0.012], [1.74, rx * 1.03, rz * 1.02, -0.02], [1.68, rx * 1.05, rz * 0.98, -0.035]]; for (let y = 1.62; y >= bottom - 1e-6; y -= 0.05) { const t = (1.62 - y) / Math.max(0.01, 1.62 - bottom); rings.push([y, rx * (1.05 + (flare - 1) * t), rz * (0.95 - 0.25 * t), -0.04 - 0.07 * t]); } out.push([preskin(hairSheet(rings, PI - a, PI + a)), 'head', H, [0, 0, 0]]); };
+  if (st === 'buzz') capAt(scalpCap(0.5, 0.008, 0.004), [0.8, 1.04, 1.0], 1.758, -0.008);
+  else if (st === 'mohawk') {
+    capAt(scalpCap(0.5, 0.006, 0.003), [0.79, 1.03, 0.99], 1.757, -0.008);
+    for (let i = 0; i < 10; i++) { const a = -0.9 + i * 0.25, y = 1.756 + Math.cos(a) * 0.118, z = Math.sin(a) * 0.112, h = 0.07 + 0.03 * Math.sin(i * 1.3); const c = new THREE.ConeGeometry(0.022, h, 6); c.translate(0, h / 2, 0); out.push([c, 'head', H, [0, y, z], [a, 0, 0]]); }
+  } else if (st === 'curly') {
+    capAt(scalpCap(0.56, 0.02, 0.02), [0.9, 1.12, 1.1], 1.77, -0.014);
+    for (let i = 0; i < 95; i++) { const th = Math.acos(1 - R() * 1.15), ph = R() * PI * 2, x = Math.sin(th) * Math.cos(ph), y = Math.cos(th), z = Math.sin(th) * Math.sin(ph); if (z > 0.35 && y < 0.55) continue; out.push([S(0.026 + R() * 0.016, 9, 7), 'head', H, [x * 0.112 * w, 1.778 + y * 0.13, -0.012 + z * 0.122]]); }
+  } else {
+    // most styles start from a full cap with a ragged hairline
+    const pulled = st === 'ponytail' || st === 'bun' || st === 'braid';
+    capAt(scalpCap(0.53, pulled ? 0.02 : 0.05, 0.014, (E.seed * 1.9) % 1));
+    if (st === 'bob') { sheet(1.665, 2.35, 1.12); }
+    if (st === 'long') { sheet(1.47, 2.25, 1.35); sideLocks(0.2); }
+    if (st === 'ponytail') { out.push([new THREE.TorusGeometry(0.03, 0.009, 6, 14), 'head', '#2a1d16', [0, 1.79, -0.112], [0.5, 0, 0]]); out.push([preskin(hairTube([[0, 1.79, -0.115], [0, 1.77, -0.17], [0, 1.69, -0.19], [0.01, 1.6, -0.17], [0.02, 1.53, -0.15]], 0.038, 0.012, 10)), 'head', H, [0, 0, 0]]); }
+    if (st === 'bun') { out.push([S(0.055, 16, 12), 'head', H, [0, 1.83, -0.105]]); out.push([new THREE.TorusGeometry(0.045, 0.014, 8, 18), 'head', H, [0, 1.83, -0.105], [0.7, 0, 0]]); for (const s of [-1, 1]) card(hairCard(0.03, 0.08, 0.01, 0.004), [s * 0.07 * w, 1.8, 0.07], [-0.1, s * 0.3, s * 0.1]); }
+    if (st === 'braid') { out.push([new THREE.TorusGeometry(0.028, 0.009, 6, 14), 'head', '#2a1d16', [0, 1.73, -0.12], [0.2, 0, 0]]); for (let i = 0; i < 9; i++) { const y = 1.71 - i * 0.03, z = -0.125 - i * 0.004; out.push([S(0.024 - i * 0.0012, 10, 8), i < 3 ? 'head' : 'chest', H, [((i % 2) - 0.5) * 0.014, y, z], [0, 0, (i % 2 ? 0.5 : -0.5)], [1, 1.35, 0.85]]); } }
+    if (st === 'locs') { for (let i = 0; i < 20; i++) { const a = PI * (0.25 + 1.5 * i / 19), x0 = Math.sin(a) * 0.09 * w, z0 = -0.01 + Math.cos(a) * 0.1, len = 0.18 + R() * 0.12, sx = Math.sign(x0) * 0.02; out.push([preskin(hairTube([[x0, 1.8, z0], [x0 * 1.15 + sx, 1.72, z0 * 1.12 - 0.01], [x0 * 1.25 + sx, 1.8 - len * 0.6, z0 * 1.2 - 0.03], [x0 * 1.3 + sx, 1.8 - len, z0 * 1.2 - 0.04]], 0.012, 0.009, 6)), 'head', H, [0, 0, 0]]); } }
+  }
+  return out;
+}
+// facial hair grown on the actual face: triangles of the head mesh in the beard area, lifted off the skin
+function beardGeo(E, kind) {
+  const src = headGeometry(E).toNonIndexed(), p = src.attributes.position, nrm = src.attributes.normal, pos = [], uv = [];
+  const inArea = (x, y, z) => {
+    const lips = Math.abs(x) < 0.027 && y > -0.072 - E.my && y < -0.043 - E.my;
+    const must = Math.abs(x) < 0.033 && y > -0.054 - E.my && y < -0.039 - E.my && z > 0.04;
+    const chin = Math.abs(x) < 0.03 && y < -0.07 && z > 0.01;
+    if (kind === 'mustache') return must && !(y < -0.049 - E.my);
+    if (kind === 'goatee') return (chin || must) && !lips;
+    if (kind === 'beard') return ((y < -0.03 && z > -0.03) || (Math.abs(x) > 0.058 && y < 0.02 && y > -0.07 && z > -0.035 && z < 0.045)) && !lips;
+    return false;
+  };
+  const th = kind === 'beard' ? 0.007 : 0.0045;
+  for (let i = 0; i < p.count; i += 3) {
+    let cx = 0, cy = 0, cz = 0; for (let k = 0; k < 3; k++) { cx += p.getX(i + k) / 3 - HC[0] / 3; cy += p.getY(i + k) / 3 - HC[1] / 3; cz += p.getZ(i + k) / 3 - HC[2] / 3; }
+    if (!inArea(cx, cy, cz)) continue;
+    for (let k = 0; k < 3; k++) { const j = i + k; pos.push(p.getX(j) + nrm.getX(j) * th, p.getY(j) + nrm.getY(j) * th, p.getZ(j) + nrm.getZ(j) * th); uv.push(p.getX(j) * 9, p.getY(j) * 9); }
+  }
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex([...Array(pos.length / 3).keys()]); g.computeVertexNormals();
+  return g;
 }
 
 // opts.mats: {name: material}, opts.cat(color) -> name. Parts are sorted and grouped by material (one draw call each).
@@ -493,12 +640,7 @@ export class Humanoid {
       [S(0.009 * E.earS, 10, 8), 'head', L.skin, [0.082 * E.wid, 1.752 - 0.024 * E.earS, -0.006], null, [0.6, 1.1, 1]], [S(0.009 * E.earS, 10, 8), 'head', L.skin, [-0.082 * E.wid, 1.752 - 0.024 * E.earS, -0.006], null, [0.6, 1.1, 1]],
     ];
     // hair
-    const cap = (t = 0.52) => S(0.124, 22, 12, 0, PI * 2, 0, PI * t);
-    if (L.style === 'buzz') parts.push([S(0.119, 26, 14, 0, PI * 2, 0, PI * 0.5), 'head', L.hair, [0, 1.756, -0.008], [-0.42, 0, 0], [0.78, 1.04, 1.0]]);
-    else parts.push([cap(), 'head', L.hair, [0, 1.766, -0.012], [-0.42, 0, 0], [0.82, 1.08, 1.04]]);
-    if (L.style === 'long') { parts.push([C(0.085, 0.14, 16), 'head', L.hair, [0, 1.64, -0.065], null, [1.25, 1, 0.62]]); parts.push([S(0.07, 12, 10), 'chest', L.hair, [0, 1.52, -0.1], null, [1.4, 1, 0.6]]); }
-    if (L.style === 'ponytail') { parts.push([C(0.035, 0.2, 10), 'head', L.hair, [0, 1.66, -0.15], [0.35, 0, 0]]); parts.push([S(0.04, 10, 8), 'head', L.hair, [0, 1.78, -0.12]]); }
-    if (L.style === 'braid') for (let i = 0; i < 5; i++) parts.push([S(0.035 - i * 0.003, 10, 8), 'chest', L.hair, [0, 1.7 - i * 0.065, -0.13 - i * 0.012]]);
+    parts.push(...hairParts(L, F, E));
     // arms
     for (const [s, x] of [['L', 0.2], ['R', -0.2]]) {
       parts.push([Cy(0.04 - 0.004 * F, 0.036 - 0.004 * F, 0.07, 16), 'el' + s, '#3a2a1c', [x, 1.0, 0], null, [1, 1, 0.95]]);
@@ -519,9 +661,11 @@ export class Humanoid {
       parts.push([C(0.066, 0.15), 'ft' + s, sole, [x, 0.028, 0.045], [PI / 2, 0, 0], [1.05, 1, 0.4]]);
       parts.push([new THREE.TorusGeometry(0.067, 0.009, 6, 20), 'kn' + s, sole, [x, 0.3, -0.006], [PI / 2, 0, 0], [1, 1.04, 1]]);
     }
-    const catOf = {}; for (const c of [L.skin, skinDark, lip]) catOf[c] = 'skin'; catOf[L.hair] = 'hair'; catOf[FACE_COL] = 'face';
+    const catOf = {}; for (const c of [L.skin, skinDark, lip]) catOf[c] = 'skin'; catOf[L.hair] = 'hair'; catOf[FACE_COL] = 'face'; catOf[HAIRCARD_COL] = 'hairCard';
     for (const c of [L.boot, L.belt, '#3a2a1c', '#a88a3c', sole]) catOf[c] = 'leather'; catOf[EYE_COL] = 'eye';
-    const mats = { cloth: texturedMat('cloth'), skin: texturedMat('skin'), hair: texturedMat('hair'), leather: texturedMat('leather'), eye: new THREE.MeshPhysicalMaterial({ vertexColors: true, map: eyeTexture(L.eyeColor || EYE_COLORS[Math.floor(hash01(L.skin + L.hair + (L.shirt || '')) * EYE_COLORS.length)]), roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }),
+    const hairMat = texturedMat('hair', { map: hairStrandTex(), bumpMap: hairStrandTex(), bumpScale: 1.6, side: THREE.DoubleSide, roughness: 0.5 });
+    const cardMat = addRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, color: new THREE.Color(L.hair), map: hairCardTex(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.5, sheen: 0.35, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xcfc0a0) }), false);
+    const mats = { cloth: texturedMat('cloth'), skin: texturedMat('skin'), hair: hairMat, hairCard: cardMat, leather: texturedMat('leather'), eye: new THREE.MeshPhysicalMaterial({ vertexColors: true, map: eyeTexture(L.eyeColor || EYE_COLORS[Math.floor(hash01(L.skin + L.hair + (L.shirt || '')) * EYE_COLORS.length)]), roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }),
       face: addRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, map: faceTexture(L, F, E), bumpMap: poreTex(), bumpScale: 0.35, roughness: 0.55, sheen: 0.3, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffb69a), specularIntensity: 0.55 }), true) };
     // the head sits a little lower on the neck (shorter, more natural neck)
     for (const pt of parts) if (pt[1] === 'head') pt[3] = [pt[3][0], pt[3][1] - HEAD_DROP, pt[3][2]];
