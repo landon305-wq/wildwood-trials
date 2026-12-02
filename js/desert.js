@@ -25,6 +25,18 @@ const rectD = (x, z, hx, hz) => Math.max(Math.abs(x) - hx, Math.abs(z) - hz);
 // temple tiers (half sizes) and their top heights
 const TIERS = [[24, 16, 7.4], [20, 12, 8.3], [16, 9, 9.2]];
 
+// ---------- exact walkable heights (the height grid is too coarse for a ship deck and stone steps) ----------
+export function exactHeight(x, z) {
+  if (onDeck(x, z)) return SHIP.deck;
+  const [tx, tz] = templeLocal(x, z);
+  const stairs = Math.abs(tx) < 3.4 && tz > -18.5 && tz < -9;
+  if (rectD(tx, tz, TIERS[0][0], TIERS[0][1]) >= 0 && !stairs) return null;
+  let h = -1e9;
+  for (const [hx, hz, top] of TIERS) if (rectD(tx, tz, hx, hz) < 0) h = Math.max(h, top);
+  if (stairs) h = Math.max(h, lerp(TEMPLE.y, TIERS[2][2], clamp((tz + 18.5) / 9.5, 0, 1)));
+  return h;
+}
+
 // ---------- heights ----------
 export function desertHeight(w, x, z, withShip = true) {
   const n = w.n1, n2 = w.n2, d = Math.hypot(x, z);
@@ -242,7 +254,7 @@ export function buildDesertProps(w) {
     for (let i = 0; i < 9; i++) { const rib = new THREE.Mesh(new THREE.TorusGeometry(1.9 - Math.abs(i - 4) * 0.12, 0.09, 6, 16, Math.PI * 1.1), boneMat); rib.position.set(-4 + i, 1.4, 0); rib.rotation.set(0, Math.PI / 2, Math.PI + 0.25); gr.add(rib); }
     const skull = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), boneMat); skull.scale.set(1.6, 0.8, 0.9); skull.position.set(6.3, 0.8, 0); gr.add(skull);
     gr.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); w.root.add(gr);
-    w.addCollider(bx, bz, 1.2, h + 2.5);
+    for (let k = -4.5; k <= 7; k += 1.3) { const x = bx + Math.cos(br) * k, z = bz - Math.sin(br) * k; w.addCollider(x, z, k > 5.5 ? 1.2 : 1.7, h + 3); } // rib cage, spine and skull
   }
 
   // desert berry shrubs near water and the temple: red and blue are safe, purple-black is poison
@@ -310,7 +322,7 @@ export function buildDesertCenter(w) {
   };
   wall(-8, 4, 8, 4, 5.5); wall(-8, -4, -1.6, -4, 4.2); wall(1.6, -4, 8, -4, 2.2); wall(-8, -4, -8, 4, 5); wall(8, -4, 8, 1, 3.2);
   box(3.2, 0.6, 0.9, 0, top + 4.6, -4); // lintel over the doorway
-  for (let i = 0; i < 7; i++) box(0.6 + r() * 0.9, 0.5 + r() * 0.6, 0.6 + r() * 0.9, 8 + r() * 4, top + 0.3, 1 + r() * 4, stone, r() * 3); // rubble
+  for (let i = 0; i < 7; i++) { const rx = 8 + r() * 4, rz = 1 + r() * 4, sz = 0.6 + r() * 0.9; box(sz, 0.5 + r() * 0.6, 0.6 + r() * 0.9, rx, top + 0.3, rz, stone, r() * 3); colAt(rx, rz, sz * 0.6); } // rubble
   // a broken statue at the back of the sanctum
   box(2.6, 1.6, 2, 0, top + 0.8, 2.6);
   { const s = new THREE.Group(); s.position.set(0, top + 1.6, 2.6); T.add(s);
@@ -332,7 +344,7 @@ export function buildDesertCenter(w) {
   // obelisks at the plaza corners, one toppled
   for (const [ox, oz, fallen] of [[-33, -25, 0], [33, -25, 1], [-33, 25, 0], [33, 25, 0]]) {
     const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.8, 9, 4), stone); ob.rotation.y = Math.PI / 4;
-    if (fallen) { ob.rotation.z = Math.PI / 2 - 0.08; ob.position.set(ox - 4, TEMPLE.y + 0.6, oz); colAt(ox - 4, oz, 1); colAt(ox - 1, oz, 1); colAt(ox - 7, oz, 1); }
+    if (fallen) { ob.rotation.z = Math.PI / 2 - 0.08; ob.position.set(ox - 4, TEMPLE.y + 0.6, oz); for (let d = -0.5; d <= 8.5; d += 1.0) colAt(ox - d, oz, 0.85); }
     else { ob.position.set(ox, TEMPLE.y + 4.5, oz); colAt(ox, oz, 1); }
     ob.castShadow = ob.receiveShadow = true; T.add(ob);
   }
@@ -342,7 +354,7 @@ export function buildDesertCenter(w) {
     const n = 2 + Math.floor(r() * 3);
     for (let k = 0; k < n; k++) { const broken = r() < 0.6, hh = broken ? 1.5 + r() * 3 : 6, c = new THREE.Mesh(flutedColumn(hh, 0.55, broken, r), stone); c.position.set(k * 4 - n * 2, 0, (r() - 0.5) * 2); c.castShadow = c.receiveShadow = true; G.add(c); }
     if (r() < 0.6) { const arch = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.45, 8, 20, Math.PI), stone); arch.position.set(0, 3.2, 4); arch.castShadow = true; G.add(arch); for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.9, 3.2, 0.9), stone); p.position.set(s * 2.4, 1.6, 4); p.castShadow = true; G.add(p); } }
-    G.updateMatrixWorld(true); G.traverse(o => { if (o.isMesh) { const p = o.getWorldPosition(new THREE.Vector3()); w.addCollider(p.x, p.z, 0.7, 99, 'h'); } });
+    G.updateMatrixWorld(true); G.traverse(o => { if (o.isMesh && o.geometry.type !== 'TorusGeometry') { const p = o.getWorldPosition(new THREE.Vector3()); w.addCollider(p.x, p.z, 0.7, 99, 'h'); } }); // pillars block, the archway itself is walkable
   }
 
   buildShip(w);

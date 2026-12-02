@@ -384,7 +384,7 @@ export class Game {
     W.collide(t.pos, 0.35);
     const gy = W.heightAt(t.pos.x, t.pos.z);
     t.onLadder = false;
-    if (!t.swim && gy - t.pos.y > 0.6) {
+    if (!t.swim && gy - t.pos.y > 1.0) {
       // climbing a ladder up out of the water (onto the ship's deck): hand over hand, not a teleport
       t.onLadder = true; t.pos.y = Math.min(gy, t.pos.y + 2.2 * dt); t.vel.x *= 0.15; t.vel.z *= 0.15; t.vel.y = 0;
       if (t.pos.y >= gy - 0.01) { t.pos.y = gy; t.grounded = true; t.onLadder = false; }

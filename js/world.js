@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { rng, Simplex2, clamp, smoothstep, lerp } from './noise.js';
-import { D_LAKES, nearShip, desertHeight, desertColor, buildDesertTrees, buildDesertProps, buildDesertCenter } from './desert.js';
+import { D_LAKES, nearShip, exactHeight, desertHeight, desertColor, buildDesertTrees, buildDesertProps, buildDesertCenter } from './desert.js';
 
 export const SIZE = 1000, HALF = 500, N = 384, CELL = SIZE / N, PLAY = 470;
 export const LAKES = [[-190, 120, 62], [-70, -270, 48], [150, -160, 36], [-330, -120, 40], [60, 300, 44]];
@@ -153,6 +153,7 @@ export class World {
   constructor(renderer, scene, quality, biome = 'forest') {
     this.renderer = renderer; this.scene = scene; this.q = quality; // 0 low, 1 med, 2 high
     this.biome = biome; this.root = new THREE.Group(); this.root.name = 'world-' + biome; scene.add(this.root);
+    this.exactH = biome === 'desert' ? exactHeight : null;
     this.lakes = biome === 'desert' ? D_LAKES : LAKES; this.riverX = biome === 'desert' ? null : riverX;
     this.n1 = new Simplex2(rng(1337)); this.n2 = new Simplex2(rng(4242)); this.n3 = new Simplex2(rng(77));
     this.colliders = []; this.grid = new Map(); this.streams = [];
@@ -201,6 +202,7 @@ export class World {
     if (this.biome === 'desert') { this.RH = new Float32Array(this.H); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = -HALF + i * CELL, z = -HALF + j * CELL; if (nearShip(x, z)) this.RH[j * S + i] = desertHeight(this, x, z, false); } }
   }
   heightAt(x, z) {
+    if (this.exactH) { const e = this.exactH(x, z); if (e !== null) return e; }
     const fx = clamp((x + HALF) / CELL, 0, N - 0.001), fz = clamp((z + HALF) / CELL, 0, N - 0.001);
     const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, S = N + 1, H = this.H;
     const a = H[j * S + i], b = H[j * S + i + 1], c = H[(j + 1) * S + i], d = H[(j + 1) * S + i + 1];
