@@ -145,11 +145,11 @@ export class Game {
       if (document.pointerLockElement !== cv) { if (!this.over || this.spectating) cv.requestPointerLock(); return; }
       if (this.spectating && e.button === 0) { this.nextSpectate(); return; }
       if (e.button === 0) { this.mouse.l = true; this.pressed.M0 = true; }
-      if (e.button === 2) this.mouse.r = true;
+      if (e.button === 2) { this.mouse.r = true; this.rDownAt = performance.now(); }
       if (e.button === 1) { this.pressed.Lock = true; e.preventDefault(); }
       if (e.button === 3 || e.button === 4) { this.pressed.Dodge = true; e.preventDefault(); }
     };
-    this.onMouseUp = (e) => { if (e.button === 0) { this.mouse.l = false; this.released.M0 = true; } if (e.button === 2) this.mouse.r = false; };
+    this.onMouseUp = (e) => { if (e.button === 0) { this.mouse.l = false; this.released.M0 = true; } if (e.button === 2) { this.mouse.r = false; if (performance.now() - (this.rDownAt || 0) < 220) this.pressed.Lock = true; } };
     this.onWheel = (e) => { if (this.inventoryOpen || this.me.action) return; const n = this.me.inv.w.length; this.me.inv.sel = (this.me.inv.sel + (e.deltaY > 0 ? 1 : -1) + n) % n; this.me.draw = 0; };
     this.onCtx = (e) => e.preventDefault();
     this.onLock = () => { const locked = document.pointerLockElement === cv; document.getElementById('clickToPlay').classList.toggle('hidden', locked || this.over || this.inventoryOpen || this.chatOpen); if (!locked) { this.mouse.l = this.mouse.r = false; this.keys = {}; } };
@@ -197,7 +197,7 @@ export class Game {
     c.throwAim = !!(k.KeyR || this.pressed.KeyR);
     if (c.attack || c.aim || c.block || c.throwAim || c.grab || t.action || t.draw > 0 || t.perched) c.faceYaw = this.camYaw;
     c.aimPoint = this.aimPoint();
-    if (this.pressed.KeyL || this.pressed.Lock) this.toggleLock();
+    if (this.pressed.Lock) this.toggleLock(); // right-click tap (or middle mouse)
     if (this.lock && (!this.lock.alive || this.lock.pos.distanceTo(t.pos) > 35)) this.lock = null;
     if (this.lock) { c.aimPoint = this.lock.pos.clone().setY(this.lock.pos.y + (this.lock.isMutt ? 0.7 : 1.2)); if (c.attack || c.block || c.grab || t.action || t.draw > 0 || c.throwAim) c.faceYaw = Math.atan2(this.lock.pos.x - t.pos.x, this.lock.pos.z - t.pos.z); }
     if (this.pressed.KeyT) this.tryClimb(t);
