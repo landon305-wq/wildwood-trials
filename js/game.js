@@ -8,6 +8,7 @@ import { Hud } from './hud.js';
 import { AmbientLife } from './life.js';
 import { Underwater } from './underwater.js';
 import { TouchControls, isTouch } from './touch.js';
+import { Scares } from './scares.js';
 
 const DIFF = {
   easy: { acc: 0.11, react: 0.8, aggr: 0.6, block: 0.08, sight: 0.75 },
@@ -88,6 +89,7 @@ export class Game {
     this.buildZone(opts.seed);
     this.life = new AmbientLife(this.group, this.world);
     this.under = new Underwater(this.group, this.world); this.wasUnder = false;
+    if (this.world.biome === 'dread' && !this.training) this.scares = new Scares(this);
     this.buildNests(opts.seed); this.swarms = []; this.sky = null; this.hitstop = 0; this.lock = null;
     { // pillar of golden light over the Cornucopia while the feast is on
       const pg = new THREE.CylinderGeometry(2.2, 3.2, 160, 32, 1, true); pg.translate(0, 80, 0);
@@ -235,7 +237,7 @@ export class Game {
   // ---------------- main update ----------------
   update(dt) {
     dt = Math.min(dt, 0.05); this.audio.now = this.time;
-    this.touch?.update();
+    this.touch?.update(); this.scares?.update(dt);
     if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.08; }
     this.updateSky(dt);
     if (this.cutscene) { this.updateCutscene(dt); return; }
@@ -2357,7 +2359,7 @@ export class Game {
     window.removeEventListener('contextmenu', this.onCtx); document.removeEventListener('pointerlockchange', this.onLock);
     for (const t of this.tributes) this.scene.remove(t.model.obj);
     for (const c of this.cacheCols || []) this.world.removeCollider(c);
-    this.touch?.destroy();
+    this.touch?.destroy(); this.scares?.dispose(); this.world.dreadFlash = 0;
     this.scene.remove(this.group);
     this.world.fireLight.intensity = 0;
     this.hud.destroy();

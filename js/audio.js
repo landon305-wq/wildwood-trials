@@ -248,6 +248,36 @@ export class AudioEngine {
     if (Math.random() < 0.5) for (let i = 0; i < 3; i++) { this.tone(t + i * 0.42, 'sine', 70, 40, 0.25, 0.5, o); this.noise(t + i * 0.42, 0.12, 'lowpass', 300, 0.5, o); } // knocking
     else { const s = ctx.createOscillator(), g = ctx.createGain(); s.type = 'sawtooth'; s.frequency.setValueAtTime(900, t); s.frequency.exponentialRampToValueAtTime(380, t + 2.2); const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1200; bp.Q.value = 6; s.connect(bp); bp.connect(g); g.connect(o); this.env(g, t, 0.6, 0.06, 0.8, 1.2); s.start(t); s.stop(t + 3); } // distant shriek
   }
+  // jump-scare and dread sounds, not spatial: they are meant for you alone
+  scare(kind, v = 1) {
+    const ctx = this.ctx; if (!ctx || !this.windSrc) return;
+    const t = ctx.currentTime, front = { gain: 1, pan: 0 };
+    if (kind === 'hit') {
+      this.playCustom('scare_hit', { gain: 1.25, pan: 0 });
+      const o = this.out({ gain: 0.9, pan: 0 }); o.connect(this.verbIn);
+      for (const f of [466, 494, 523, 554, 1046, 1108]) { const s = ctx.createOscillator(), g = ctx.createGain(); s.type = 'sawtooth'; s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(f * 0.82, t + 1.1); s.connect(g); g.connect(o); this.env(g, t, 0.005, 0.07, 0.25, 0.9); s.start(t); s.stop(t + 1.3); }
+      this.noise(t, 0.5, 'highpass', 1800, 0.7, o); this.tone(t, 'sine', 70, 30, 0.9, 1.2, o);
+    } else if (kind === 'rise') {
+      this.playCustom('scare_rise', { gain: 0.9, pan: 0 });
+      const o = this.out({ gain: 0.6, pan: 0 }); o.connect(this.verbIn);
+      for (const f of [180, 191, 360]) { const s = ctx.createOscillator(), g = ctx.createGain(); s.type = 'sawtooth'; s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(f * 4.5, t + 1.4); s.connect(g); g.connect(o); this.env(g, t, 0.9, 0.08, 0.3, 0.1); s.start(t); s.stop(t + 1.5); }
+    } else if (kind === 'thunder') {
+      const o = this.out({ gain: 1, pan: Math.random() - 0.5 }); o.connect(this.verbIn);
+      this.noise(t, 0.12, 'highpass', 900, 0.6, o); this.noise(t + 0.05, 2.8, 'lowpass', 160, 1.1, o, 0.7); this.tone(t, 'sine', 55, 28, 2.5, 0.8, o);
+    } else if (kind === 'steps') { // three slow steps, close behind you
+      const o = this.out({ gain: 0.85, pan: (Math.random() - 0.5) * 0.4 }); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+      for (let i = 0; i < 3; i++) { this.noise(t + i * 0.62, 0.12, 'lowpass', 420, 0.55, o); this.tone(t + i * 0.62, 'sine', 90, 50, 0.12, 0.35, o); }
+    } else if (kind === 'whisper') {
+      const pan = Math.random() < 0.5 ? -1 : 1;
+      if (Math.random() < 0.4 && this.playCustom('dread_event', { gain: 0.9, pan })) return;
+      const o = this.out({ gain: 0.75, pan }); o.connect(this.verbIn);
+      for (let i = 0; i < 7; i++) { const s0 = t + i * 0.16 + Math.random() * 0.05; const n = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain(); n.buffer = this.noiseBuf; bp.type = 'bandpass'; bp.Q.value = 5; bp.frequency.setValueAtTime(1500 + Math.random() * 2200, s0); bp.frequency.linearRampToValueAtTime(900 + Math.random() * 1500, s0 + 0.14); n.connect(bp); bp.connect(g); g.connect(o); this.env(g, s0, 0.03, 0.35, 0.05, 0.08); n.start(s0, Math.random()); n.stop(s0 + 0.2); }
+    } else if (kind === 'gone') {
+      const o = this.out({ gain: 0.4, pan: Math.random() - 0.5 }); o.connect(this.verbIn); this.noise(t, 0.6, 'bandpass', 600, 0.25, o, 0.8, 200);
+    } else if (kind === 'heart') {
+      const o = this.out({ gain: 0.35 + v * 0.45, pan: 0 }); this.tone(t, 'sine', 62, 40, 0.14, 0.9, o); this.tone(t + 0.22, 'sine', 55, 36, 0.16, 0.7, o);
+    }
+  }
   bird() {
     const ctx = this.ctx, t = ctx.currentTime, base = 2200 + Math.random() * 1800, n = 2 + Math.floor(Math.random() * 4), pan = ctx.createStereoPanner();
     pan.pan.value = Math.random() * 2 - 1; pan.connect(this.amb);

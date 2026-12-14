@@ -16,7 +16,7 @@ A third-person survival arena game that runs in the browser. 24 tributes (player
 - **Sleep & tree climbing:** a Rest stat that you restore by sleeping. Climb trees to perch out of reach of mutts and shoot from above. Others can climb up after you or chop and shake the trunk until you fall.
 - **Water combat:** fight while swimming (no bows or blocking), dive under to dodge arrows while watching your Breath, and grab swimmers to hold them under.
 - **Custom sounds:** drop audio files into `sounds/` and list them in `sounds/sounds.json` to replace any built-in sound.
-- **Three arenas, random or chosen in a private lobby:** the Wildwood forest with its golden Cornucopia; the Sunken Sands: dunes, sandstone mesas, a ruined stepped temple, and an oasis where the Cornucopia is an old ship you have to swim out to; and **The Hollow**, the forest gone wrong: endless night under a blood moon, dead trees, graveyards, candle shrines, a tarnished black horn ringed by red braziers, and whispers, owls and chains in the dark.
+- **Three arenas, random or chosen in a private lobby:** the Wildwood forest with its golden Cornucopia; the Sunken Sands: dunes, sandstone mesas, a ruined stepped temple, and an oasis where the Cornucopia is an old ship you have to swim out to; and **The Hollow**, the forest gone wrong: endless night under a blood moon, dead trees, graveyards, candle shrines, a tarnished black horn ringed by red braziers, and things in the dark: watchers in the fog, eyes that blink and vanish, footsteps behind you, red lightning, and something that runs at you.
 - **Combat feel:** hit-stop and camera shake on contact, 3-hit combos with animation canceling and buffered input, sprint lunges, finishing blows on downed tributes, lock-on targeting (L / middle mouse); attack sounds only play when a hit lands.
 - **From the books and films:** the fallen projected in the night sky with an anthem, and stinger nests in the trees that you can drop on enemies (dive into water to escape the swarm).
 - **Combat:** quick attacks with several variations per weapon, hold-to-charge power attacks that break guards, blocking with timed parries that stagger the attacker, dodge rolls with i-frames, grabs that throw enemies to the ground, hold-to-aim weapon throws, and flinch/knockdown reactions.
@@ -63,3 +63,4 @@ Real sound recordings (crows, bow, sword swoosh, punch, splash, church bell, fir
 - Ghost breath by qubodup: https://opengameart.org/content/ghost-breath
 - Ghost Monster Voice Moaning & Growling by qubodup: https://opengameart.org/content/ghost-monster-voice-moaning-growling
 - Heartbeat sounds by bart: https://opengameart.org/content/heartbeat-sounds
+- Horror SFX by TinyWorlds — jump scares: https://opengameart.org/content/horror-sfx

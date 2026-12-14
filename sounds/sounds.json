@@ -1,6 +1,6 @@
 {
   "_help": "Map a sound name to a file (or list). Entries can be \"file.mp3\" or { file, start, dur, split, maxDur, gain, rate }. Listed sounds replace the built-in ones. See README.md.",
-  "_credits": "Older recordings from BigSoundBank (bigsoundbank.com), CC0. New sounds from OpenGameArt.org, all CC0: Swishes Sound Pack (artisticdude), 10 Impact/Shield Blocks (StarNinjas), Metal Impact Sounds (BMacZero), open chest SFX (Oiboo), Tree Creaking (AntumDeluge), Ghost breath and Ghost Monster Voice (qubodup), Heartbeat sounds (bart), Loopable Dungeon Ambience (JaggedStone). scream_1, fight_1-4, hit_1-4, chase_1, mutts_1, feast_1 and alone_1-4 recorded by the game's author.",
+  "_credits": "Older recordings from BigSoundBank (bigsoundbank.com), CC0. New sounds from OpenGameArt.org, all CC0: Swishes Sound Pack (artisticdude), 10 Impact/Shield Blocks (StarNinjas), Metal Impact Sounds (BMacZero), open chest SFX (Oiboo), Tree Creaking (AntumDeluge), Ghost breath and Ghost Monster Voice (qubodup), Heartbeat sounds (bart), Horror SFX (TinyWorlds), Loopable Dungeon Ambience (JaggedStone). scream_1, fight_1-4, hit_1-4, chase_1, mutts_1, feast_1 and alone_1-4 recorded by the game's author.",
   "caw": {
     "file": "src_crows.mp3",
     "gain": 0.9
@@ -246,5 +246,19 @@
       "file": "oga_ghost_moan_2.mp3",
       "gain": 0.5
     }
-  ]
+  ],
+  "scare_hit": [
+    {
+      "file": "oga_horror_hit_1.wav",
+      "gain": 1.0
+    },
+    {
+      "file": "oga_horror_hit_2.wav",
+      "gain": 1.0
+    }
+  ],
+  "scare_rise": {
+    "file": "oga_horror_rise.wav",
+    "gain": 0.9
+  }
 }

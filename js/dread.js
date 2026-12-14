@@ -79,12 +79,12 @@ export function buildDreadCenter(w) {
     if (i % (w.q > 0 ? 2 : 4) === 0) { const L = new THREE.PointLight(0xff3c18, 30, 34, 1.7); L.position.set(x, y + 2.2, z); w.root.add(L); w.braziers.push(L); }
   }
   // blood moon with a soft halo
-  const moon = new THREE.Mesh(new THREE.SphereGeometry(150, 32, 16), new THREE.MeshBasicMaterial({ color: 0xc8301e, fog: false }));
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(150, 32, 16), new THREE.MeshBasicMaterial({ color: 0x8a1c10, fog: false }));
   moon.position.copy(MOON_DIR).multiplyScalar(3700); w.root.add(moon);
   const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 10, 64, 64, 64);
   gr.addColorStop(0, 'rgba(255,70,40,0.55)'); gr.addColorStop(0.35, 'rgba(160,20,10,0.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), fog: false, depthWrite: false, blending: THREE.AdditiveBlending, transparent: true }));
-  halo.scale.setScalar(1400); halo.position.copy(moon.position); w.root.add(halo);
+  halo.scale.setScalar(1100); halo.material.opacity = 0.55; halo.position.copy(moon.position); w.root.add(halo);
   w.moon = moon;
 }
 
@@ -93,17 +93,19 @@ export function dreadTime(w, day, focus, U) {
   w.dayFactor = day; U.day.value = 0;
   w.sky.material.uniforms.sunPosition.value.set(0.2, -0.6, 0.3);
   w.stars.material.opacity = 0.12;
-  w.sun.intensity = 0.95; w.sun.color.setRGB(0.95, 0.6, 0.55);
-  w.hemi.intensity = 0.5; w.hemi.color.setRGB(0.3, 0.32, 0.44); w.hemi.groundColor.setRGB(0.07, 0.05, 0.045);
-  const fog = w.scene.fog; fog.color.setRGB(0.024, 0.022, 0.03); fog.near = 4; fog.far = 92;
-  w.renderer.toneMappingExposure = 0.8;
+  // pitch dark: a faint red moon, near-black fog that swallows everything past ~50 m
+  w.sun.intensity = 0.42; w.sun.color.setRGB(0.9, 0.45, 0.4);
+  w.hemi.intensity = 0.26; w.hemi.color.setRGB(0.24, 0.26, 0.36); w.hemi.groundColor.setRGB(0.04, 0.03, 0.03);
+  const fog = w.scene.fog; fog.color.setRGB(0.008, 0.008, 0.011); fog.near = 2; fog.far = 56;
+  w.renderer.toneMappingExposure = 0.66;
+  if (w.dreadFlash) { w.hemi.intensity = 2.6; w.hemi.color.setRGB(1, 0.32, 0.28); w.sun.intensity = 3; fog.color.setRGB(0.16, 0.03, 0.03); fog.far = 150; w.renderer.toneMappingExposure = 0.85; } // red lightning
   w.sun.position.copy(focus).addScaledVector(MOON_DIR, 180); w.sun.target.position.copy(focus);
   const wu = w.waterMat.uniforms;
-  wu.uSun.value.copy(MOON_DIR); wu.uSunI.value = 0.12; wu.uFog.value.copy(fog.color); wu.uFogFar.value = fog.far; wu.uLight.value = 0.32; wu.uSky.value.setRGB(0.05, 0.025, 0.03);
+  wu.uSun.value.copy(MOON_DIR); wu.uSunI.value = 0.12; wu.uFog.value.copy(fog.color); wu.uFogFar.value = fog.far; wu.uLight.value = 0.2; wu.uSky.value.setRGB(0.05, 0.025, 0.03);
   wu.uTint.value.set(0.4, 0.42, 0.38);
-  if (w.grassMat) { const gu = w.grassMat.uniforms; gu.uLight.value = 0.42; gu.uFog.value.copy(fog.color); gu.uFogNear.value = 4; gu.uFogFar.value = fog.far; }
+  if (w.grassMat) { const gu = w.grassMat.uniforms; gu.uLight.value = w.dreadFlash ? 1.2 : 0.28; gu.uFog.value.copy(fog.color); gu.uFogNear.value = 4; gu.uFogFar.value = fog.far; }
   // braziers flicker
   const t = performance.now() * 0.001;
-  if (w.braziers) w.braziers.forEach((L, i) => { L.intensity = 26 + Math.sin(t * 9 + i) * 4 + Math.sin(t * 23 + i * 3) * 3; });
+  if (w.braziers) w.braziers.forEach((L, i) => { L.intensity = (Math.sin(t * 0.7 + i * 2.1) > 0.93 ? 4 : 22) + Math.sin(t * 9 + i) * 4 + Math.sin(t * 23 + i * 3) * 3; }); // they gutter now and then
 }
 export { clamp };
