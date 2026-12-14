@@ -16,9 +16,9 @@ export const WEAPONS = {
   mace:     { name: 'Spiked Mace', kind: 'melee', anims: ['overhead','slash','slashSide'], anim: 'slash', dmg: 37, cd: 0.78, reach: 2.4, stam: 13, bleed: 0.1, blunt: 0.4, tier: 2, desc: 'Breaks bones, causes concussions.' },
   club:     { name: 'Wooden Club', kind: 'melee', anims: ['overhead','slashSide','slash'], anim: 'slash', dmg: 18, cd: 0.62, reach: 2.1, stam: 10, bleed: 0, blunt: 0.25, tier: 0, desc: 'Crude but can break bones.' },
   arrow:    { name: 'Arrow (stab)', kind: 'melee', stab: 'knife', anim: 'stab', anims: ['stab','stabLow','slashSide'], dmg: 10, cd: 0.45, reach: 1.5, stam: 6, bleed: 0.5, tier: 0, virtual: true, desc: 'No bow? Stab with an arrow. It may snap.' },
-  bow:      { name: 'Hunting Bow', kind: 'bow', leftHand: true, dmg: 27, draw: 0.95, cd: 0.4, speed: 52, ammo: 'arrow', spread: 0.015, bleed: 0.4, tier: 2, desc: 'Hold to draw, release to fire.' },
-  longbow:  { name: 'Longbow', kind: 'bow', leftHand: true, dmg: 41, draw: 1.45, cd: 0.5, speed: 68, ammo: 'arrow', spread: 0.009, bleed: 0.45, tier: 3, desc: 'Slow draw, huge range and damage.' },
-  crossbow: { name: 'Crossbow', kind: 'crossbow', dmg: 40, reload: 2.3, cd: 0.2, speed: 78, ammo: 'arrow', spread: 0.006, bleed: 0.4, tier: 3, desc: 'Pre-loaded shot. Slow reload.' },
+  bow:      { name: 'Hunting Bow', kind: 'bow', leftHand: true, dmg: 27, draw: 0.95, cd: 0.4, speed: 52, ammo: 'arrow', spread: 0.01, bleed: 0.4, tier: 2, desc: 'Hold to draw, release to fire.' },
+  longbow:  { name: 'Longbow', kind: 'bow', leftHand: true, dmg: 41, draw: 1.45, cd: 0.5, speed: 68, ammo: 'arrow', spread: 0.006, bleed: 0.45, tier: 3, desc: 'Slow draw, huge range and damage.' },
+  crossbow: { name: 'Crossbow', kind: 'crossbow', dmg: 40, reload: 2.3, cd: 0.2, speed: 78, ammo: 'arrow', spread: 0.004, bleed: 0.4, tier: 3, desc: 'Pre-loaded shot. Slow reload.' },
   sling:    { name: 'Slingshot', kind: 'bow', leftHand: true, dmg: 17, draw: 0.45, cd: 0.2, speed: 42, ammo: 'stone', spread: 0.02, blunt: 0.3, tier: 0, desc: 'Fires stones. Gather more at rocks (E).' },
   blowgun:  { name: 'Blowgun', kind: 'blow', dmg: 6, cd: 1.0, speed: 44, ammo: 'dart', spread: 0.008, poison: 30, tier: 1, desc: 'Silent poison darts.' },
 };

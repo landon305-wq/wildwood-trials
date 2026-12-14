@@ -1,6 +1,6 @@
 {
   "_help": "Map a sound name to a file (or list). Entries can be \"file.mp3\" or { file, start, dur, split, maxDur, gain, rate }. Listed sounds replace the built-in ones. See README.md.",
-  "_credits": "Real recordings from BigSoundBank (bigsoundbank.com), CC0 public domain. scream_1, fight_1-4, hit_1-4, chase_1, mutts_1, feast_1 and alone_1-4 recorded by the game's author. Whooshes, gavel, frying pan, anvil, creaking door, wind, owls, ghost, whispers, heartbeat and chain also from BigSoundBank (CC0).",
+  "_credits": "Older recordings from BigSoundBank (bigsoundbank.com), CC0. New sounds from OpenGameArt.org, all CC0: Swishes Sound Pack (artisticdude), 10 Impact/Shield Blocks (StarNinjas), Metal Impact Sounds (BMacZero), open chest SFX (Oiboo), Tree Creaking (AntumDeluge), Ghost breath and Ghost Monster Voice (qubodup), Heartbeat sounds (bart), Loopable Dungeon Ambience (JaggedStone). scream_1, fight_1-4, hit_1-4, chase_1, mutts_1, feast_1 and alone_1-4 recorded by the game's author.",
   "caw": {
     "file": "src_crows.mp3",
     "gain": 0.9
@@ -13,19 +13,19 @@
   },
   "swing": [
     {
-      "file": "whoosh_1.mp3",
+      "file": "oga_swish_3.wav",
       "gain": 0.5
     },
     {
-      "file": "whoosh_2.mp3",
+      "file": "oga_swish_5.wav",
       "gain": 0.5
     },
     {
-      "file": "whoosh_3.mp3",
-      "gain": 0.55
+      "file": "oga_swish_7.wav",
+      "gain": 0.5
     },
     {
-      "file": "whoosh_4.mp3",
+      "file": "oga_swish_9.wav",
       "gain": 0.5
     },
     {
@@ -35,12 +35,12 @@
   ],
   "heavySwing": [
     {
-      "file": "whoosh_2.mp3",
+      "file": "oga_swish_7.wav",
       "gain": 0.7,
       "rate": 0.8
     },
     {
-      "file": "whoosh_4.mp3",
+      "file": "oga_swish_9.wav",
       "gain": 0.7,
       "rate": 0.78
     },
@@ -179,70 +179,72 @@
   ],
   "shieldWood": [
     {
-      "file": "shield_wood_1.mp3",
+      "file": "oga_shield_wood_1.ogg",
       "gain": 1.0
     },
     {
-      "file": "shield_wood_2.mp3",
-      "split": true,
-      "maxDur": 0.5,
+      "file": "oga_shield_wood_2.ogg",
+      "gain": 1.0
+    },
+    {
+      "file": "oga_shield_wood_3.ogg",
+      "gain": 1.0
+    },
+    {
+      "file": "oga_shield_wood_4.ogg",
+      "gain": 1.0
+    },
+    {
+      "file": "oga_shield_wood_5.ogg",
       "gain": 1.0
     }
   ],
   "shieldIron": [
     {
-      "file": "shield_iron_1.mp3",
-      "split": true,
-      "maxDur": 0.9,
+      "file": "oga_clink_1.wav",
       "gain": 0.8
     },
     {
-      "file": "shield_iron_2.mp3",
-      "dur": 1.4,
+      "file": "oga_clink_2.wav",
+      "gain": 0.8
+    },
+    {
+      "file": "oga_clink_3.wav",
+      "gain": 0.8
+    },
+    {
+      "file": "oga_bing.wav",
       "gain": 0.55
     }
   ],
   "crateOpen": {
-    "file": "crate_creak.mp3",
-    "dur": 1.8,
+    "file": "oga_open_chest.wav",
     "gain": 0.8
   },
   "dread_wind": {
-    "file": "dread_wind.mp3",
+    "file": "oga_dungeon_ambient.ogg",
     "gain": 0.9
   },
   "dread_event": [
     {
-      "file": "dread_owl_1.mp3",
-      "gain": 0.6
-    },
-    {
-      "file": "dread_owl_2.mp3",
-      "gain": 0.6
-    },
-    {
-      "file": "dread_ghost.mp3",
-      "gain": 0.55
-    },
-    {
-      "file": "dread_whisper_1.mp3",
-      "split": true,
-      "maxDur": 3,
+      "file": "oga_tree_creak.ogg",
       "gain": 0.7
     },
     {
-      "file": "dread_whisper_2.mp3",
-      "split": true,
-      "maxDur": 3,
-      "gain": 0.7
-    },
-    {
-      "file": "dread_heart.mp3",
-      "gain": 0.7
-    },
-    {
-      "file": "dread_chain.mp3",
+      "file": "oga_ghost_breath.flac",
       "gain": 0.6
+    },
+    {
+      "file": "oga_heartbeat.wav",
+      "gain": 0.7
+    },
+    {
+      "file": "oga_ghost_moan_1.mp3",
+      "gain": 0.5
+    },
+    {
+      "file": "oga_ghost_moan_2.mp3",
+      "gain": 0.5
     }
   ]
 }

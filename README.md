@@ -52,3 +52,14 @@ Plain ES modules plus [three.js](https://threejs.org) r160 and [PeerJS](https://
 
 ## Credits
 Real sound recordings (crows, bow, sword swoosh, punch, splash, church bell, fire, dogs, deer) from [BigSoundBank](https://bigsoundbank.com), CC0 public domain.
+
+### Sound credits (OpenGameArt.org, CC0)
+- Swishes Sound Pack by artisticdude — weapon swings: https://opengameart.org/content/swishes-sound-pack
+- 10 Impact/Shield Blocks by StarNinjas — wooden shields: https://opengameart.org/content/10-impactshield-blocks
+- Metal Impact Sounds by BMacZero — iron shields: https://opengameart.org/content/metal-impact-sounds
+- open chest SFX by Oiboo — supply crates: https://opengameart.org/content/open-chest-sfx
+- Loopable Dungeon Ambience by JaggedStone — The Hollow: https://opengameart.org/content/loopable-dungeon-ambience
+- Tree Creaking by AntumDeluge: https://opengameart.org/content/tree-creaking
+- Ghost breath by qubodup: https://opengameart.org/content/ghost-breath
+- Ghost Monster Voice Moaning & Growling by qubodup: https://opengameart.org/content/ghost-monster-voice-moaning-growling
+- Heartbeat sounds by bart: https://opengameart.org/content/heartbeat-sounds
