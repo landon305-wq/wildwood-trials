@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>Wildwood Trials</title>
 <meta name="description" content="A third-person survival arena game in a lush forest. 24 tributes, one survivor.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,18 +16,20 @@
   "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-    "./js/audio.js": "./js/audio.js?v=20261203203509",
-    "./js/character.js": "./js/character.js?v=20261203203509",
-    "./js/desert.js": "./js/desert.js?v=20261203203509",
-    "./js/game.js": "./js/game.js?v=20261203203509",
-    "./js/hud.js": "./js/hud.js?v=20261203203509",
-    "./js/life.js": "./js/life.js?v=20261203203509",
-    "./js/main.js": "./js/main.js?v=20261203203509",
-    "./js/net.js": "./js/net.js?v=20261203203509",
-    "./js/noise.js": "./js/noise.js?v=20261203203509",
-    "./js/underwater.js": "./js/underwater.js?v=20261203203509",
-    "./js/weapons.js": "./js/weapons.js?v=20261203203509",
-    "./js/world.js": "./js/world.js?v=20261203203509"
+    "./js/audio.js": "./js/audio.js?v=20261214100132",
+    "./js/character.js": "./js/character.js?v=20261214100132",
+    "./js/desert.js": "./js/desert.js?v=20261214100132",
+    "./js/dread.js": "./js/dread.js?v=20261214100132",
+    "./js/game.js": "./js/game.js?v=20261214100132",
+    "./js/hud.js": "./js/hud.js?v=20261214100132",
+    "./js/life.js": "./js/life.js?v=20261214100132",
+    "./js/main.js": "./js/main.js?v=20261214100132",
+    "./js/net.js": "./js/net.js?v=20261214100132",
+    "./js/noise.js": "./js/noise.js?v=20261214100132",
+    "./js/touch.js": "./js/touch.js?v=20261214100132",
+    "./js/underwater.js": "./js/underwater.js?v=20261214100132",
+    "./js/weapons.js": "./js/weapons.js?v=20261214100132",
+    "./js/world.js": "./js/world.js?v=20261214100132"
   }
 }
 </script>
@@ -56,6 +59,7 @@
     <p class="tag">24 tributes. One forest. One survivor.</p>
     <div class="menu-buttons">
       <button class="btn" data-act="solo">Play Solo <small>vs 23 bots</small></button>
+      <button class="btn" data-act="quick">Quick Match <small>online</small></button>
       <button class="btn" data-act="host">Create Private Lobby</button>
       <button class="btn" data-act="join">Join Private Lobby</button>
       <button class="btn" data-act="train">Training Center <small id="trainScore"></small></button>
@@ -136,8 +140,9 @@
     <button class="btn ghost" id="menuBtn">Main Menu</button>
   </div>
 </div>
+<div id="rotate"><div><b>Turn your phone sideways</b><br>Wildwood Trials plays in landscape.</div></div>
 <div id="spectateBar" class="hidden">Spectating <b id="specName"></b> · Click for next · <a href="#" id="specMenu">Main menu</a></div>
 
-<script type="module" src="js/main.js?v=20261203203509"></script>
+<script type="module" src="js/main.js?v=20261214100132"></script>
 </body>
 </html>

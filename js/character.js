@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildWeaponMesh, WEAPONS } from './weapons.js';
+import { buildWeaponMesh, WEAPONS, buildShieldMesh, shieldHand } from './weapons.js';
 import { clamp, lerp } from './noise.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -603,6 +603,7 @@ function buildSkinned(boneDefs, parts, opts = {}) {
   return { mesh, bones, mat };
 }
 
+const TRAIL_ANIMS = new Set(['slash', 'heavy', 'overhead', 'slashSide', 'heavySide', 'slashUp', 'thrust', 'thrustHigh', 'lungeStab', 'stabDown']);
 // keyframe helper: keys = [[t, value], ...]
 function kf(p, keys) {
   if (p <= keys[0][0]) return keys[0][1];
@@ -688,7 +689,12 @@ export class Humanoid {
     if (this.camoOn === on) return; this.camoOn = on;
     for (const m of this.mats) if (m.color) m.color.set(on ? 0x8a7a58 : 0xffffff);
   }
-  setArmor(body, helmet) {
+  setArmor(body, helmet, shield = '') {
+    if (this.shieldKey !== shield) {
+      this.shieldKey = shield;
+      if (this.shield) { this.shield.parent.remove(this.shield); this.shield = null; }
+      if (shield) { this.shield = buildShieldMesh(shield); this.shield.traverse(o => { if (o.isMesh) o.castShadow = true; }); this.obj.add(this.shield); this.shieldK = 0; }
+    }
     if (this.armorKey === `${body}|${helmet}`) return;
     this.armorKey = `${body}|${helmet}`;
     if (this.vest) { this.vest.parent.remove(this.vest); this.vest = null; }
@@ -719,8 +725,45 @@ export class Humanoid {
     if (!type || type === 'fists') { this.quiver.visible = false; return; }
     const w = WEAPONS[type];
     this.weapon = buildWeaponMesh(type);
+    { const bb = new THREE.Box3().setFromObject(this.weapon); this.tipY = bb.max.y; this.trailOK = w.kind === 'melee' && bb.max.y > 0.25; }
     (w.leftHand ? this.gripL : this.gripR).add(this.weapon);
     this.quiver.visible = !!(w.ammo === 'arrow');
+  }
+  // the shield rides on the left forearm; when blocking it swings up in front of the chest; with a two-hander or a bow it hangs on the back
+  placeShield(dt, s, a, p) {
+    const S = this.shield, back = !shieldHand(this.weaponType || 'fists') || s.swim || s.climb || s.sleep;
+    if (back) { S.position.set(0, 1.28, -0.26); S.rotation.set(0.12, Math.PI, 0); return; }
+    this.obj.updateMatrixWorld(true);
+    const e = this.b.elL.getWorldPosition(_v1), h = this.b.haL.getWorldPosition(_v2); this.obj.worldToLocal(e); this.obj.worldToLocal(h);
+    const guard = s.block || a === 'bash' ? 1 : 0; this.shieldK += (guard - this.shieldK) * Math.min(1, dt * 16);
+    const k = this.shieldK, push = a === 'bash' ? kf(p, [[0, 0], [0.32, -0.05], [0.45, 0.3], [0.7, 0.25], [1, 0]]) : 0;
+    const mx = e.x + (h.x - e.x) * 0.5 + 0.075, my = e.y + (h.y - e.y) * 0.5, mz = e.z + (h.z - e.z) * 0.5;
+    S.position.set(lerp(mx, 0.1, k), lerp(my, 1.3, k), lerp(mz, 0.36, k) + push);
+    S.rotation.set(lerp(0.15, -0.08, k), lerp(1.25, 0.12, k), lerp(0.0, 0.05, k));
+  }
+  // a faint motion trail behind the blade: only during the strike, fading through the follow-through
+  updateTrail(a, p, s) {
+    const N = 14, on = !!(a && this.weapon && this.trailOK && TRAIL_ANIMS.has(a) && p > 0.34 && p < 0.7 && !s.dead);
+    if (!this.trail) {
+      if (!on) return;
+      const g = new THREE.BufferGeometry(), pos = new Float32Array(N * 2 * 3), al = new Float32Array(N * 2), idx = [];
+      for (let i = 0; i < N - 1; i++) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aA', new THREE.BufferAttribute(al, 1)); g.setIndex(idx);
+      const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        vertexShader: 'attribute float aA; varying float vA; void main(){ vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: 'varying float vA; void main(){ gl_FragColor = vec4(vec3(0.85,0.88,0.92) * vA, vA); }' });
+      this.trail = new THREE.Mesh(g, m); this.trail.frustumCulled = false; this.trail.matrixAutoUpdate = false; this.obj.add(this.trail); this.trailPts = [];
+    }
+    const P = this.trailPts;
+    if (on) { this.obj.updateMatrixWorld(true); P.unshift([this.weapon.localToWorld(new THREE.Vector3(0, this.tipY * 0.5, 0)), this.weapon.localToWorld(new THREE.Vector3(0, this.tipY, 0))]); if (P.length > N) P.length = N; }
+    else if (P.length) P.splice(-Math.min(P.length, 3), 3);
+    this.trail.visible = P.length > 2;
+    if (!this.trail.visible) return;
+    this.trail.matrix.copy(this.obj.matrixWorld).invert(); // positions are kept in world space
+    const pa = this.trail.geometry.attributes.position, aa = this.trail.geometry.attributes.aA;
+    for (let i = 0; i < N; i++) { const q = P[Math.min(i, P.length - 1)], f = i < P.length ? (1 - i / P.length) : 0;
+      pa.setXYZ(i * 2, q[0].x, q[0].y, q[0].z); pa.setXYZ(i * 2 + 1, q[1].x, q[1].y, q[1].z); aa.setX(i * 2, 0); aa.setX(i * 2 + 1, f * f * 0.42); }
+    pa.needsUpdate = true; aa.needsUpdate = true;
   }
   hurt() { this.flash = 1; }
   // s: {speed, grounded, crouch, sprint, swim, action, actionT, block, draw, aiming, pitch, dead, deadT, limp, channel}
@@ -811,7 +854,8 @@ export class Humanoid {
     }
     if (s.block && !s.aiming) {
       const bw = this.weaponType;
-      if (!bw || bw === 'fists') { T.shR[0] = -1.35; T.shR[2] = 0.25; T.elR[0] = -2.3; T.shL[0] = -1.35; T.shL[2] = -0.25; T.elL[0] = -2.3; T.head[0] += 0.15; }
+      if (this.shield && shieldHand(bw || 'fists')) { T.shL[0] = -1.25; T.shL[2] = -0.15; T.elL[0] = -1.15; T.shR[0] = -0.9; T.shR[2] = 0.35; T.elR[0] = -1.5; T.elR[1] = -0.4; T.head[0] += 0.08; }
+      else if (!bw || bw === 'fists') { T.shR[0] = -1.35; T.shR[2] = 0.25; T.elR[0] = -2.3; T.shL[0] = -1.35; T.shL[2] = -0.25; T.elL[0] = -2.3; T.head[0] += 0.15; }
       else if (WEAPONS[bw]?.twoHand) { T.shR[0] = -1.3; T.shR[2] = 0.35; T.elR[0] = -1.1; T.elR[1] = -1.4; T.shL[0] = -1.3; T.shL[2] = -0.45; T.elL[0] = -1.2; }
       else { T.shR[0] = -1.25; T.shR[2] = 0.55; T.elR[0] = -1.45; T.elR[1] = -0.6; T.shL[0] = -1.0; T.elL[0] = -1.4; T.shL[2] = -0.3; }
       T.spine[0] += 0.12; hipY -= 0.06; T.knL[0] += 0.25; T.knR[0] += 0.25;
@@ -892,10 +936,17 @@ export class Humanoid {
       T.elR[0] = kf(p, [[0, -0.6], [0.35, -1.5], [0.55, -0.1], [1, -0.6]]);
       T.spine[1] = kf(p, [[0, 0], [0.35, 0.5], [0.55, -0.5], [1, 0]]);
       T.shL[0] = kf(p, [[0, -0.5], [0.35, -1.2], [0.6, -0.2]]);
+    } else if (a === 'bash') { // shove the shield forward from the shoulder, driving off the back foot
+      T.shL[0] = kf(p, [[0, -1.2], [0.3, -0.9], [0.45, -1.5], [0.7, -1.45], [1, -1.2]]); T.elL[0] = kf(p, [[0, -1.2], [0.3, -1.6], [0.45, -0.35], [0.7, -0.4], [1, -1.2]]);
+      T.spine[1] = kf(p, [[0, 0], [0.3, -0.45], [0.45, 0.35], [0.7, 0.3], [1, 0]]); T.spine[0] += kf(p, [[0, 0], [0.3, -0.05], [0.45, 0.25], [1, 0]]);
+      T.thL[0] -= kf(p, [[0, 0], [0.45, 0.55], [0.75, 0.5], [1, 0]]); T.knL[0] += kf(p, [[0, 0], [0.45, 0.5], [1, 0]]); hipY -= kf(p, [[0, 0], [0.45, 0.07], [1, 0]]);
+      T.shR[0] = -0.8; T.elR[0] = -1.3;
     } else if (a === 'reload') {
       T.shR[0] = -0.9; T.elR[0] = -1.6 + Math.sin(p * PI * 2) * 0.4; T.shL[0] = -0.8; T.elL[0] = -0.6; T.head[0] = 0.4;
     }
     const MELEE = ['slash', 'heavy', 'overhead', 'slashSide', 'heavySide', 'slashUp', 'thrust', 'stab', 'thrustHigh', 'stabLow', 'punch', 'hook', 'lungeStab', 'stabDown'];
+    if (a === 'slash' || a === 'heavy' || a === 'overhead' || a === 'slashUp') T.haR[0] += kf(p, [[0, 0], [0.34, -0.55], [0.42, -0.6], [0.54, 0.5], [0.7, 0.3], [1, 0]]) * (a === 'slashUp' ? -1 : 1);
+    else if (a === 'slashSide' || a === 'heavySide') T.haR[2] += kf(p, [[0, 0], [0.36, 0.55], [0.44, 0.6], [0.56, -0.5], [0.75, -0.3], [1, 0]]);
     if (a && MELEE.includes(a)) {
       const heavyA = a === 'heavy' || a === 'heavySide' || a === 'overhead' || twoH, g = heavyA ? 1.25 : 1, lk = 1 - runK * 0.65;
       const step = kf(p, [[0, 0], [0.32, -0.35], [0.42, -0.4], [0.56, 1], [0.78, 0.85], [1, 0]]) * g * lk;
@@ -972,7 +1023,7 @@ export class Humanoid {
     // aim pitch for chest/head
     if (!s.dead && !s.sleep) { T.chest[0] += -pitch * 0.25; T.head[0] += -pitch * 0.35; }
     // death
-    const r = 1 - Math.exp(-dt * (a ? 22 : s.emote ? 32 : 13 + runK * 10));
+    const r = 1 - Math.exp(-dt * (a ? (p > 0.36 && p < 0.62 ? 34 : 22) : s.emote ? 32 : 13 + runK * 10));
     for (const n in T) { const c = this.cur[n], t = T[n]; c[0] += (t[0] - c[0]) * r; c[1] += (t[1] - c[1]) * r; c[2] += (t[2] - c[2]) * r; b[n].rotation.set(c[0], c[1], c[2]); }
     b.hips.position.y += (hipY - b.hips.position.y) * r;
     if (roll >= 0 && roll < 1 && !s.dead) { const e = roll * roll * (3 - 2 * roll); b.hips.rotation.x = PI * 2 * e; b.hips.position.y = 0.55 + Math.sin(roll * PI) * 0.15; }
@@ -1012,6 +1063,8 @@ export class Humanoid {
       _v3.subVectors(hl, hr); const len = _v3.length(); _v3.normalize();
       this.nock.quaternion.setFromUnitVectors(_Z, _v3); this.nock.position.copy(hr).addScaledVector(_v3, Math.max(0.3, len - 0.3));
     }
+    if (this.shield) this.placeShield(dt, s, a, p);
+    this.updateTrail(a, p, s);
     // weapon swing alignment for one-handed bows held in left hand
     if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 4); for (const m of this.mats) m.emissive.setRGB(this.flash * 0.6, 0, 0); }
   }

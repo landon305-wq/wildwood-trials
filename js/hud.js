@@ -115,7 +115,7 @@ export class Hud {
     if (I.poison > 0) html += `<span class="p">Poisoned</span>`;
     if (me.inFog) html += `<span class="p">Toxic fog</span>`;
     if (me.energy < 25) html += `<span class="p">Exhausted</span>`;
-    for (const s of ['body', 'head']) { const A = me.armor[s]; if (A) html += `<span class="a">${ARMOR[A.t].name} ${Math.max(0, Math.round(A.dur / ARMOR[A.t].dur * 100))}%</span>`; }
+    for (const s of ['body', 'head', 'shield']) { const A = me.armor[s]; if (A) html += `<span class="a">${ARMOR[A.t].name} ${Math.max(0, Math.round(A.dur / ARMOR[A.t].dur * 100))}%</span>`; }
     this.el.inj.innerHTML = html;
     // hotbar
     const ws = document.getElementById('wstats'); if (ws) ws.innerHTML = weaponStats(me.wdef, me.weapon, me.strength || 1, me.inv.ammo);
@@ -129,7 +129,7 @@ export class Hud {
     const c = me.inv.c;
     this.el.pouch.innerHTML = [
       ['Q', 'Bandages', c.bandage], ['Q', 'Splints', c.splint], ['Q', 'Medkits', c.medkit],
-      ['F', 'Food', c.bread + c.jerky + c.apple + c.meat + c.cooked], ['G', 'Canteen', me.inv.canteen < 0 ? '—' : me.inv.canteen + '/3'], ['', 'Iodine', c.iodine],
+      ['F', 'Food', c.bread + c.jerky + c.apple + c.meat + c.cooked], ['G', 'Canteen', me.inv.canteen < 0 ? '—' : me.inv.canteen + '/3'],
       ['B', 'Campfire', ''], ['Z', 'Sleep', ''],
     ].map(([k, n, v]) => `<div>${k ? `<kbd>${k}</kbd>` : ''}${n} <b>${v}</b></div>`).join('');
     // channel
@@ -193,11 +193,11 @@ export class Hud {
     el.classList.toggle('hidden', !on); if (!on) return;
     const c = me.inv.c;
     const weap = me.inv.w.map((w, i) => `<div class="inv-item" data-sel="${i}"><b>${i + 1}. ${WEAPONS[w.t].name}${w.t === 'tknife' ? ' ×' + w.n : ''}</b><small>${WEAPONS[w.t].desc || 'Bare hands'}</small><small class="wst">${weaponStats(WEAPONS[w.t], w, me.strength || 1, me.inv.ammo, true)}</small>${i > 0 ? `<small><a href="#" data-drop="${i}" style="color:#ffb0a0">Drop</a></small>` : ''}</div>`).join('');
-    const cons = Object.entries(c).filter(([k, v]) => v > 0 && k !== 'iodine').map(([k, v]) => `<div class="inv-item" data-use="${k}"><b>${CONSUMABLES[k].name} ×${v}</b><small>${CONSUMABLES[k].desc}</small></div>`).join('');
+    const cons = Object.entries(c).filter(([k, v]) => v > 0 && CONSUMABLES[k]).map(([k, v]) => `<div class="inv-item" data-use="${k}"><b>${CONSUMABLES[k].name} ×${v}</b><small>${CONSUMABLES[k].desc}</small></div>`).join('');
     const can = me.inv.canteen >= 0 ? `<div class="inv-item" data-use="canteen"><b>Canteen ${me.inv.canteen}/3</b><small>Click to drink</small></div>` : '';
     const ammo = Object.entries(me.inv.ammo).filter(([, v]) => v > 0).map(([k, v]) => `${AMMO[k]}: <b>${v}</b>`).join(' · ')
-      + ['body', 'head'].filter(s => me.armor[s]).map(s => ` · ${ARMOR[me.armor[s].t].name} ${Math.round(me.armor[s].dur / ARMOR[me.armor[s].t].dur * 100)}%`).join('');
-    el.innerHTML = `<button class="close" data-close aria-label="Close">×</button><h3>Backpack</h3><div class="inv-grid">${weap}</div><h3 style="margin-top:14px">Supplies</h3><div class="inv-grid">${cons}${can}${c.iodine ? `<div class="inv-item"><b>Iodine ×${c.iodine}</b><small>Purifies drinking water automatically</small></div>` : ''}</div>
+      + ['body', 'head', 'shield'].filter(s => me.armor[s]).map(s => ` · ${ARMOR[me.armor[s].t].name} ${Math.round(me.armor[s].dur / ARMOR[me.armor[s].t].dur * 100)}%`).join('');
+    el.innerHTML = `<button class="close" data-close aria-label="Close">×</button><h3>Backpack</h3><div class="inv-grid">${weap}</div><h3 style="margin-top:14px">Supplies</h3><div class="inv-grid">${cons}${can}</div>
       <p class="muted" style="margin:12px 0 0;font-size:13px">${ammo || 'No ammunition'} · Tab to close</p>`;
     el.onclick = (e) => {
       if (e.target.closest('[data-close]')) { g.toggleInventory(); return; }

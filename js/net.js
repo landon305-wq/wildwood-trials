@@ -8,17 +8,19 @@ export class Net {
   emit(type, msg, from) { const h = this.handlers[type]; if (h) h(msg, from); }
   get available() { return typeof window.Peer === 'function'; }
 
-  host() {
+  // fixedCode: open a lobby under that exact id (quick-match slots); fails if it is taken
+  host(fixedCode) {
     return new Promise((resolve, reject) => {
       if (!this.available) return reject(new Error('Networking library failed to load. Check your connection.'));
       const tryOpen = (attempt) => {
-        const code = Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
+        const code = fixedCode || Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
         const peer = new window.Peer(PREFIX + code, { debug: 0 });
         let done = false;
         peer.on('open', (id) => { done = true; this.peer = peer; this.isHost = true; this.code = code; this.myPeerId = id; resolve(code); });
         peer.on('connection', (conn) => this.accept(conn));
         peer.on('error', (e) => {
-          if (!done && e.type === 'unavailable-id' && attempt < 4) { peer.destroy(); tryOpen(attempt + 1); return; }
+          if (!done && e.type === 'unavailable-id' && attempt < 4 && !fixedCode) { peer.destroy(); tryOpen(attempt + 1); return; }
+          if (!done && fixedCode) { done = true; peer.destroy(); reject(new Error('taken')); return; }
           if (!done) reject(new Error(niceError(e))); else this.emit('_error', niceError(e));
         });
         peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { } });
@@ -32,14 +34,14 @@ export class Net {
     conn.on('close', () => { this.conns.delete(conn.peer); this.emit('_leave', null, conn.peer); });
     conn.on('error', () => { this.conns.delete(conn.peer); this.emit('_leave', null, conn.peer); });
   }
-  join(code) {
+  join(code, raw = false, wait = 12000) {
     return new Promise((resolve, reject) => {
       if (!this.available) return reject(new Error('Networking library failed to load. Check your connection.'));
       code = code.trim().toUpperCase();
-      if (!/^[A-Z0-9]{5}$/.test(code)) return reject(new Error('Lobby codes are 5 letters/numbers.'));
+      if (!raw && !/^[A-Z0-9]{5}$/.test(code)) return reject(new Error('Lobby codes are 5 letters/numbers.'));
       const peer = new window.Peer({ debug: 0 });
       let done = false;
-      const timer = setTimeout(() => { if (!done) { done = true; peer.destroy(); reject(new Error('Could not reach that lobby. Check the code and try again.')); } }, 12000);
+      const timer = setTimeout(() => { if (!done) { done = true; peer.destroy(); reject(new Error('Could not reach that lobby. Check the code and try again.')); } }, wait);
       peer.on('open', (id) => {
         this.peer = peer; this.myPeerId = id;
         const conn = peer.connect(PREFIX + code, { reliable: true });
@@ -48,7 +50,7 @@ export class Net {
         conn.on('close', () => this.emit('_hostLeft'));
         conn.on('error', () => this.emit('_hostLeft'));
       });
-      peer.on('error', (e) => { if (!done) { done = true; clearTimeout(timer); reject(new Error(e.type === 'peer-unavailable' ? 'No lobby found with that code.' : niceError(e))); } });
+      peer.on('error', (e) => { if (!done) { done = true; clearTimeout(timer); try { peer.destroy(); } catch (x) { } reject(new Error(e.type === 'peer-unavailable' ? 'No lobby found with that code.' : niceError(e))); } });
     });
   }
   send(peerId, msg) { const c = this.conns.get(peerId); if (c && c.open) c.send(msg); }

@@ -13,13 +13,14 @@ function glowTex() {
 
 export class AmbientLife {
   constructor(parent, world) {
-    this.world = world; this.t = 0; const W = world;
+    this.world = world; this.t = 0; const W = world; this.dread = W.biome === 'dread';
     const rand = (a, b) => a + Math.random() * (b - a);
     // --- fireflies ---
     const fn = 220, fp = new Float32Array(fn * 3);
     const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3));
     this.fireflies = new THREE.Points(fg, new THREE.PointsMaterial({ color: 0xd9ff70, size: 0.14, map: glowTex(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.fireflies.frustumCulled = false; parent.add(this.fireflies);
+    if (this.dread) this.fireflies.material.color.set(0x9de8c8); // pale will-o'-wisps
     this.ff = Array.from({ length: fn }, () => ({ x: 0, y: 0, z: 0, ph: Math.random() * 10, init: false }));
     // --- butterflies ---
     const wingR = new THREE.PlaneGeometry(0.09, 0.07).translate(0.045, 0, 0), wingL = new THREE.PlaneGeometry(0.09, 0.07).translate(-0.045, 0, 0);

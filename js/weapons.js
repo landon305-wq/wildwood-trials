@@ -34,7 +34,6 @@ export const CONSUMABLES = {
   meat:    { name: 'Raw Meat', desc: '+25 hunger (may make you sick). Cook it at a campfire', time: 2, food: 25 },
   cooked:  { name: 'Cooked Meat', desc: '+40 hunger, safe to eat', time: 1.5, food: 40 },
   canteen: { name: 'Canteen', desc: 'Holds 3 drinks. Refill at water (E)', time: 1 },
-  iodine:  { name: 'Iodine Drops', desc: 'Purifies water: no sickness from drinking', time: 0 },
 };
 export const AMMO = { arrow: 'Arrows', stone: 'Stones', dart: 'Poison Darts' };
 // Armor: red = fraction of damage absorbed, dur = damage it can absorb before breaking
@@ -42,7 +41,35 @@ export const ARMOR = {
   leather: { name: 'Leather Armor', slot: 'body', red: 0.25, dur: 90, slow: 0 },
   scale:   { name: 'Scale Mail', slot: 'body', red: 0.42, dur: 150, slow: 0.08 },
   helmet:  { name: 'Iron Helmet', slot: 'head', red: 0.5, dur: 80, slow: 0 },
+  // shields: worn on the left arm, raised when you block. red = share of a blocked hit they stop
+  wshield: { name: 'Wooden Shield', slot: 'shield', red: 0.9, dur: 140, slow: 0 },
+  ishield: { name: 'Iron Shield', slot: 'shield', red: 0.97, dur: 260, slow: 0.05 },
 };
+// does this weapon leave the left arm free for a shield?
+export const shieldHand = (wt) => { const w = WEAPONS[wt]; return !!w && !w.twoHand && !w.leftHand && !['bow', 'crossbow', 'blow'].includes(w.kind); };
+export function buildShieldMesh(type) {
+  const M = mats(), g = new THREE.Group(), iron = type === 'ishield';
+  const face = iron ? new THREE.MeshStandardMaterial({ color: 0x7d848a, metalness: 0.85, roughness: 0.42, envMap: M.steel.envMap })
+    : new THREE.MeshStandardMaterial({ map: shieldWoodTex(), color: 0xb08a60, roughness: 0.85 });
+  const R = iron ? 0.3 : 0.33, disc = new THREE.CylinderGeometry(R, R, 0.035, 36); disc.rotateX(Math.PI / 2);
+  if (iron) { const p = disc.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), r = Math.hypot(p.getX(i), p.getY(i)); p.setZ(i, z - r * r * 0.35); } disc.computeVertexNormals(); } // slightly domed
+  g.add(mesh(disc, face));
+  const rim = new THREE.TorusGeometry(R, iron ? 0.014 : 0.018, 8, 40); g.add(mesh(rim, iron ? M.steel : M.dsteel, 0, 0, iron ? -0.03 : 0));
+  g.add(mesh(new THREE.SphereGeometry(0.075, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.dsteel, 0, 0, 0.018, Math.PI / 2));
+  if (!iron) for (const y of [-0.16, 0.16]) g.add(mesh(new THREE.BoxGeometry(R * 1.9, 0.03, 0.012), M.dsteel, 0, y, 0.022));
+  else for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.add(mesh(new THREE.SphereGeometry(0.012, 6, 4), M.steel, Math.cos(a) * (R - 0.04), Math.sin(a) * (R - 0.04), -0.008)); }
+  g.add(mesh(new THREE.BoxGeometry(0.05, 0.16, 0.03), M.leather, 0, 0, -0.04)); // arm strap
+  return g;
+}
+let _swt = null;
+function shieldWoodTex() {
+  if (_swt) return _swt;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  for (let i = 0; i < 6; i++) { const l = 120 + Math.random() * 40; x.fillStyle = `rgb(${l},${l * 0.72 | 0},${l * 0.48 | 0})`; x.fillRect(i * 43, 0, 43, 256); }
+  for (let i = 0; i < 900; i++) { x.strokeStyle = `rgba(60,35,15,${Math.random() * 0.25})`; const px = Math.random() * 256; x.beginPath(); x.moveTo(px, Math.random() * 256); x.lineTo(px + (Math.random() - 0.5) * 3, Math.random() * 256); x.stroke(); }
+  x.fillStyle = 'rgba(30,18,8,0.6)'; for (let i = 1; i < 6; i++) x.fillRect(i * 43 - 1, 0, 2, 256);
+  _swt = new THREE.CanvasTexture(c); _swt.colorSpace = THREE.SRGBColorSpace; return _swt;
+}
 
 export function itemLabel(it) {
   if (it.k === 'r') return ARMOR[it.t].name;
@@ -70,8 +97,8 @@ export function ammoFor(t, r) {
 }
 export function rollSupply(r, rich = false) {
   const t = pick(r, rich
-    ? [['medkit', 3], ['bandage', 3], ['bread', 3], ['canteen', 2], ['splint', 2], ['jerky', 2], ['iodine', 1]]
-    : [['bandage', 3], ['bread', 2], ['jerky', 3], ['apple', 4], ['canteen', 2], ['splint', 1], ['iodine', 2], ['medkit', 1]]);
+    ? [['medkit', 3], ['bandage', 3], ['bread', 3], ['canteen', 2], ['splint', 2], ['jerky', 2]]
+    : [['bandage', 3], ['bread', 2], ['jerky', 3], ['apple', 4], ['canteen', 2], ['splint', 1], ['medkit', 1]]);
   return { k: 'c', t, n: 1 };
 }
 export function packContents(r, rich) {
@@ -231,6 +258,8 @@ export function buildItemMesh(it) {
   } else if (it.k === 'a') {
     const t = it.t === 'arrow' ? 'arrowProj' : it.t === 'dart' ? 'dartProj' : 'stoneProj';
     for (let i = 0; i < 3; i++) { const m = buildWeaponMesh(t); m.position.set((i - 1) * 0.05, 0.04, 0); m.rotation.y = i * 0.15; g.add(m); }
+  } else if (it.k === 'r' && ARMOR[it.t].slot === 'shield') {
+    const s = buildShieldMesh(it.t); s.rotation.x = -Math.PI / 2; s.position.y = 0.06; g.add(s);
   } else if (it.k === 'r') {
     const metal = it.t !== 'leather';
     const m = new THREE.MeshStandardMaterial(metal ? { color: 0x8a9096, metalness: 0.8, roughness: 0.38, envMap: M.steel.envMap } : { color: 0x6b4426, roughness: 0.8 });
@@ -257,7 +286,6 @@ export function buildItemMesh(it) {
       case 'meat': g.add(mesh(new THREE.SphereGeometry(0.07, 10, 8), M.meat, 0, 0.05)); break;
       case 'cooked': g.add(mesh(new THREE.SphereGeometry(0.07, 10, 8), M.bread, 0, 0.05)); break;
       case 'canteen': g.add(mesh(cyl(0.1, 0.1, 0.05, 20), M.green, 0, 0.1, 0, Math.PI / 2)); g.add(mesh(cyl(0.02, 0.02, 0.05), M.dsteel, 0, 0.22)); break;
-      case 'iodine': g.add(mesh(cyl(0.025, 0.025, 0.08, 12), M.glass, 0, 0.04)); g.add(mesh(cyl(0.012, 0.012, 0.03), M.white, 0, 0.095)); break;
     }
   }
   return g;

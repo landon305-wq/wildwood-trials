@@ -211,10 +211,12 @@ export class AudioEngine {
     this.fireSrc = f;
     this.amb.gain.setTargetAtTime(1, ctx.currentTime, 1);
     this.day = 1; this.nextBird = 0;
+    if (this.biome === 'dread') this.startDread();
   }
   stopAmbience() {
     if (!this.windSrc) return;
     try { this.windSrc.stop(); this.windLfo.stop(); this.fireSrc.stop(); } catch (e) { }
+    for (const s of this.dreadSrc || []) { try { s.stop(); } catch (e) { } } this.dreadSrc = null;
     this.windSrc = null; this.amb.gain.value = 0;
   }
   setFire(level) { if (this.fireGain) this.fireGain.gain.setTargetAtTime(Math.min(0.5, level * 0.5), this.ctx.currentTime, 0.3); if (level > 0.3 && Math.random() < level * 0.3) this.crackle(); }
@@ -222,9 +224,29 @@ export class AudioEngine {
     if (this.mode !== 'game' || !this.windSrc) return;
     const t = this.ctx.currentTime;
     if (t > this.nextBird) {
+      if (this.dreadSrc) { this.nextBird = t + 7 + Math.random() * 12; this.dreadEvent(); return; }
       this.nextBird = t + 3.5 + Math.random() * 7;
       if (this.day > 0.4) this.bird(); else this.cricket();
     }
+  }
+  // The Hollow: a low, breathing drone under howling wind; now and then something moves in the dark
+  startDread() {
+    const ctx = this.ctx, t = ctx.currentTime, srcs = [];
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; const g = ctx.createGain(); g.gain.value = 0.0001; g.gain.setTargetAtTime(0.09, t, 3);
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 0.04; lfo.connect(lg); lg.connect(g.gain); lfo.start(); srcs.push(lfo);
+    for (const [f, d] of [[43.65, -9], [43.65, 9], [65.4, 0], [87.3, 4]]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = d; o.connect(lp); o.start(); srcs.push(o); }
+    lp.connect(g); g.connect(this.amb); g.connect(this.verbIn);
+    const wind = this.custom?.dread_wind?.[0];
+    if (wind) { const s = ctx.createBufferSource(); s.buffer = wind; s.loop = true; const wg = ctx.createGain(); wg.gain.value = 0.22; s.connect(wg); wg.connect(this.amb); s.start(); srcs.push(s); }
+    if (this.windSrc) this.windSrc.playbackRate.value = 0.7;
+    this.dreadSrc = srcs;
+  }
+  dreadEvent() {
+    const ctx = this.ctx, sp = { gain: 0.35 + Math.random() * 0.35, pan: Math.random() * 1.8 - 0.9 };
+    if (Math.random() < 0.8 && this.playCustom('dread_event', sp, 1, 0.85 + Math.random() * 0.2)) return;
+    const t = ctx.currentTime, o = this.out(sp); o.connect(this.verbIn);
+    if (Math.random() < 0.5) for (let i = 0; i < 3; i++) { this.tone(t + i * 0.42, 'sine', 70, 40, 0.25, 0.5, o); this.noise(t + i * 0.42, 0.12, 'lowpass', 300, 0.5, o); } // knocking
+    else { const s = ctx.createOscillator(), g = ctx.createGain(); s.type = 'sawtooth'; s.frequency.setValueAtTime(900, t); s.frequency.exponentialRampToValueAtTime(380, t + 2.2); const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1200; bp.Q.value = 6; s.connect(bp); bp.connect(g); g.connect(o); this.env(g, t, 0.6, 0.06, 0.8, 1.2); s.start(t); s.stop(t + 3); } // distant shriek
   }
   bird() {
     const ctx = this.ctx, t = ctx.currentTime, base = 2200 + Math.random() * 1800, n = 2 + Math.floor(Math.random() * 4), pan = ctx.createStereoPanner();
@@ -472,6 +494,9 @@ export class AudioEngine {
       case 'click': this.tone(t, 'square', 1200, 900, 0.03, 0.08, o); break;
       case 'bandage': this.noise(t, 0.5, 'bandpass', 3000, 0.15, o, 0.5); break;
       case 'crate': this.tone(t, 'triangle', 140, 90, 0.2, 0.3, o); this.noise(t, 0.2, 'lowpass', 700, 0.4, o); break;
+      case 'crateOpen': for (let i = 0; i < 4; i++) this.tone(t + i * 0.07, 'sawtooth', 160 + i * 25, 120, 0.09, 0.06, o); this.noise(t + 0.25, 0.25, 'lowpass', 600, 0.45, o); break;
+      case 'shieldWood': this.tone(t, 'sine', 150, 70, 0.16, 0.8, o); this.noise(t, 0.12, 'lowpass', 1100, 0.6, o); this.noise(t, 0.05, 'bandpass', 2400, 0.25, o, 2); break;
+      case 'shieldIron': for (const [f, v] of [[520, .3], [790, .22], [1180, .14]]) this.tone(t, 'sine', f, f * 0.98, 0.45, v, o); this.tone(t, 'sine', 140, 60, 0.12, 0.6, o); this.noise(t, 0.06, 'highpass', 2500, 0.35, o); o.connect(this.verbIn); break;
       case 'break': this.noise(t, 0.12, 'highpass', 1500, 0.6, o); this.tone(t, 'square', 300, 120, 0.12, 0.2, o); break;
       case 'bark': for (let i = 0; i < 2; i++) { const s = t + i * (0.2 + Math.random() * 0.08); this.tone(s, 'sawtooth', 300, 150, 0.13, 0.4, o); this.noise(s, 0.12, 'bandpass', 750, 0.45, o, 2.5); } o.connect(this.verbIn); break;
       case 'caw': for (let i = 0; i < 3; i++) { const s = t + i * (0.32 + Math.random() * 0.1); this.tone(s, 'sawtooth', 900, 560, 0.24, 0.22, o); this.noise(s, 0.22, 'bandpass', 1500, 0.3, o, 3, 1100); } o.connect(this.verbIn); break;

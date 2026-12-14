@@ -16,7 +16,7 @@ const srgb = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace
 // ---------- local frames ----------
 export function nearShip(x, z, m = 4) { const [lx, lz] = shipLocal(x, z); return Math.abs(lx) < SHIP.L / 2 + m && Math.abs(lz) < hullHW(lx) + m; }
 export function shipLocal(x, z) { const dx = x - SHIP.x, dz = z - SHIP.z, c = Math.cos(SHIP.yaw), s = Math.sin(SHIP.yaw); return [dx * c + dz * s, -dx * s + dz * c]; }
-function shipWorld(lx, lz) { const c = Math.cos(SHIP.yaw), s = Math.sin(SHIP.yaw); return [SHIP.x + lx * c - lz * s, SHIP.z + lx * s + lz * c]; }
+export function shipWorld(lx, lz) { const c = Math.cos(SHIP.yaw), s = Math.sin(SHIP.yaw); return [SHIP.x + lx * c - lz * s, SHIP.z + lx * s + lz * c]; }
 export function hullHW(lx) { const t = clamp(lx / (SHIP.L / 2), -1, 1); return SHIP.B / 2 * (t > 0 ? Math.pow(Math.max(0, 1 - Math.pow(t, 1.7)), 0.55) : 1 - 0.42 * Math.pow(-t, 3)); }
 function onDeck(x, z) { const [lx, lz] = shipLocal(x, z); return Math.abs(lx) < SHIP.L / 2 - 0.3 && Math.abs(lz) < hullHW(lx) - 0.2; }
 function templeLocal(x, z) { const dx = x - TEMPLE.x, dz = z - TEMPLE.z, c = Math.cos(TEMPLE.yaw), s = Math.sin(TEMPLE.yaw); return [dx * c + dz * s, -dx * s + dz * c]; }

@@ -16,19 +16,22 @@ A third-person survival arena game that runs in the browser. 24 tributes (player
 - **Sleep & tree climbing:** a Rest stat that you restore by sleeping. Climb trees to perch out of reach of mutts and shoot from above. Others can climb up after you or chop and shake the trunk until you fall.
 - **Water combat:** fight while swimming (no bows or blocking), dive under to dodge arrows while watching your Breath, and grab swimmers to hold them under.
 - **Custom sounds:** drop audio files into `sounds/` and list them in `sounds/sounds.json` to replace any built-in sound.
-- **Two arenas, picked at random each match:** the Wildwood forest with its golden Cornucopia, or the Sunken Sands: dunes, sandstone mesas, a ruined stepped temple, and an oasis where the Cornucopia is an old ship you have to swim out to.
+- **Three arenas, random or chosen in a private lobby:** the Wildwood forest with its golden Cornucopia; the Sunken Sands: dunes, sandstone mesas, a ruined stepped temple, and an oasis where the Cornucopia is an old ship you have to swim out to; and **The Hollow**, the forest gone wrong: endless night under a blood moon, dead trees, graveyards, candle shrines, a tarnished black horn ringed by red braziers, and whispers, owls and chains in the dark.
 - **Combat feel:** hit-stop and camera shake on contact, 3-hit combos with animation canceling and buffered input, sprint lunges, finishing blows on downed tributes, lock-on targeting (L / middle mouse); attack sounds only play when a hit lands.
-- **From the books and films:** the fallen projected in the night sky with an anthem, mud camouflage at riverbanks, and stinger nests in the trees that you can drop on enemies (dive into water to escape the swarm).
+- **From the books and films:** the fallen projected in the night sky with an anthem, and stinger nests in the trees that you can drop on enemies (dive into water to escape the swarm).
 - **Combat:** quick attacks with several variations per weapon, hold-to-charge power attacks that break guards, blocking with timed parries that stagger the attacker, dodge rolls with i-frames, grabs that throw enemies to the ground, hold-to-aim weapon throws, and flinch/knockdown reactions.
 - **Audio-first:** almost no on-screen text during matches (you can turn it on in Settings). Events are heard instead: crows, howls, barking mutts, feast bells, cannons.
 - **Body armor:** leather armor, scale mail and iron helmets that show on your character and wear down as they absorb hits.
+- **Shields:** wooden and iron shields worn on the left arm with any one-handed weapon. Block to raise it: it stops nearly all of a hit, survives power attacks and catches arrows from the front. Block + click to shield-bash. Shields splinter with use and hang on your back with two-handers and bows.
+- **Weapon animation:** wind-up, fast strike and follow-through with hips leading the shoulders, a wrist snap through each cut, and a motion trail on the blade during the strike.
 - **Voices:** tributes grunt, cry out when hit, and scream when badly hurt. Everyone nearby can hear it, and bots come to investigate.
-- **All loot starts at the Cornucopia;** there are no supply crates in the woods. Tributes start on an arc of plates facing its mouth, and every match has a feast marked by a pillar of golden light. Food, water, medicine and ammo are picked up automatically; weapons and armor use E.
+- **All loot starts at the Cornucopia;** the best weapons and shields stand on weapon racks around the horn, and sealed supply crates hold more (pry them open with E). There are no crates in the woods. Tributes start on an arc of plates facing its mouth, and every match has a feast marked by a pillar of golden light. Food, water, medicine and ammo are picked up automatically; weapons and armor use E.
 - **Training Center:** a 2-minute session on straw dummies and archery targets; your 1–12 score sets your strength (damage) in every game.
 - **Tracking kit:** one per match inside the Cornucopia; its holder sees other tributes' footprints and gets a minimap ping on the nearest one.
 - **Victory ceremony:** the victor is crowned on a separate stage with columns, banners, a cheering crowd, spotlights and fireworks.
 - **Living world:** butterflies, fireflies, circling birds, drifting leaves, contact shadows and idle animations.
-- **Private lobbies:** host a game, share the 5-letter code, and friends join peer-to-peer (WebRTC via PeerJS). If someone disconnects, a bot takes over their tribute.
+- **Quick Match and private lobbies:** Quick Match drops you into an open public lobby (or opens one) that starts after a short countdown, with bots filling the rest. Private lobbies: share the 5-letter code and pick the map. Peer-to-peer over WebRTC (PeerJS). If someone disconnects, a bot takes over their tribute.
+- **Phones and tablets:** play in landscape with a floating joystick, drag-to-look and on-screen buttons; the computer controls are unchanged.
 - **Procedural soundtrack and sound effects,** synthesized live with the Web Audio API.
 
 ## Controls

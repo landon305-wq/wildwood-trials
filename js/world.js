@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { rng, Simplex2, clamp, smoothstep, lerp } from './noise.js';
+import { dreadTint, buildDreadProps, buildDreadCenter, dreadTime } from './dread.js';
 import { D_LAKES, nearShip, exactHeight, desertHeight, desertColor, buildDesertTrees, buildDesertProps, buildDesertCenter } from './desert.js';
 
 export const SIZE = 1000, HALF = 500, N = 384, CELL = SIZE / N, PLAY = 470;
@@ -15,6 +16,7 @@ export const U = { day: { value: 1 }, time: { value: 0 }, zone: { value: 9999 },
 
 const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 const srgb = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
+const lightDirTmp = new THREE.Vector3();
 
 function colorize(geo, fn) {
   const p = geo.attributes.position, n = p.count, c = new Float32Array(n * 3);
@@ -124,7 +126,18 @@ export class World {
   static async create(renderer, scene, quality, progress = () => { }, biome = 'forest') {
     const w = new World(renderer, scene, quality, biome);
     const D = biome === 'desert';
-    const steps = D ? [
+    const steps = biome === 'dread' ? [
+      ['Hollowing the ground…', () => w.buildHeights()],
+      ['Blackening the earth…', () => w.buildTerrain()],
+      ['Stilling the water…', () => w.buildWater()],
+      ['Raising the blood moon…', () => w.buildSky()],
+      ['Killing the trees…', () => w.buildTrees()],
+      ['Digging the graves…', () => w.buildProps()],
+      ['Withering the grass…', () => w.buildGrass()],
+      ['Tarnishing the Cornucopia…', () => w.buildCornucopia()],
+      ['Lighting the fire line…', () => w.buildFire()],
+      ['Kindling the braziers…', () => buildDreadCenter(w)],
+    ] : D ? [
       ['Raising the dunes…', () => w.buildHeights()],
       ['Filling the oasis…', () => w.buildTerrain()],
       ['Pouring the water…', () => w.buildWater()],
@@ -238,6 +251,7 @@ export class World {
       if (h < -0.4) { c.copy(C.sand); g = 0; }
       const rk = smoothstep(0.86, 0.68, nrm.y) + smoothstep(35, 55, h);
       if (rk > 0) { c.lerp(v > 0 ? C.rock : C.rock2, clamp(rk, 0, 1)); g *= 1 - clamp(rk, 0, 1); }
+      if (this.biome === 'dread') { dreadTint(this, x, z, h, c); g *= 0.55; }
       this.G[k] = clamp(g, 0, 1);
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
     }
@@ -409,6 +423,7 @@ export class World {
     const el = Math.sin(a), az = Math.cos(a);
     this.sunDir.set(az * 0.8, el, 0.45).normalize();
     const day = smoothstep(-0.08, 0.2, el), dusk = smoothstep(0.35, 0.0, Math.abs(el)) * 0.9;
+    if (this.biome === 'dread') { this.sunDir.copy(lightDirTmp.set(0, -1, 0)); return dreadTime(this, day, focus, U); }
     this.dayFactor = day; U.day.value = day;
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
     this.stars.material.opacity = smoothstep(0.1, -0.15, el) * 0.9;
@@ -443,6 +458,11 @@ export class World {
     if (!this.grid.has(k)) this.grid.set(k, []);
     this.grid.get(k).push(c);
     return c;
+  }
+  removeCollider(c) {
+    const i = this.colliders.indexOf(c); if (i >= 0) this.colliders.splice(i, 1);
+    const k = ((Math.floor(c.x / 10) + 100) * 1000) + Math.floor(c.z / 10) + 100, g = this.grid.get(k);
+    if (g) { const j = g.indexOf(c); if (j >= 0) g.splice(j, 1); }
   }
   nearestTree(x, z, maxD) {
     let best = null, bd = maxD;
@@ -535,16 +555,19 @@ export class World {
     const leaf = inject(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, map: LT, bumpMap: LT, bumpScale: 3 }), { wind: 0.022, collapse: true });
     const g = treeGeos(this.n3, false), lo = treeGeos(this.n3, true);
     const lodR = [60, 95, 130][this.q];
+    if (this.biome === 'dread') { bark.color.setRGB(0.55, 0.5, 0.48); leaf.color.setRGB(0.22, 0.2, 0.16); }
     const add = (k, mat, list) => this.streams.push(new Stream(this.root, g[k], mat, list, R, { shadow: this.q > 0, lodGeo: lo[k], lodR }));
+    const keep = (l, f) => this.biome === 'dread' ? l.filter((t, i) => ((i * 2654435761) >>> 0) % 100 < f * 100) : l;
     const plain = (l) => l.map(t => ({ ...t, c: [1, 1, 1] }));
-    add('pineTrunk', bark, plain(pines)); add('pineLeaf', leaf, pines);
-    add('oakTrunk', bark, plain(oaks)); add('oakLeaf', leaf, oaks);
-    add('birchTrunk', bark, plain(birches)); add('birchLeaf', leaf, birches);
+    add('pineTrunk', bark, plain(pines)); add('pineLeaf', leaf, keep(pines, 0.45));
+    add('oakTrunk', bark, plain(oaks)); add('oakLeaf', leaf, keep(oaks, 0.15));
+    add('birchTrunk', bark, plain(birches)); add('birchLeaf', leaf, keep(birches, 0.1));
   }
 
   // ---------- rocks, bushes, ferns, logs, mushrooms, berry bushes ----------
   buildProps() {
     if (this.biome === 'desert') return buildDesertProps(this);
+    if (this.biome === 'dread') buildDreadProps(this);
     const r = rng(31), n = this.n3;
     const rocks = [], ferns = [], bushes = [], shrooms = [], logs = [], pebbles = [], twigs = [], leaves = [];
     for (let i = 0; i < 900; i++) {
@@ -655,9 +678,9 @@ export class World {
       side: THREE.DoubleSide,
       uniforms: {
         uCenter: { value: new THREE.Vector2() }, uR: { value: R }, uH: { value: this.hTex }, uTime: U.time, uZone: U.zone,
-        uLight: { value: 1 }, uFog: { value: new THREE.Color() }, uFogNear: { value: 30 }, uFogFar: { value: 340 },
+        uLight: { value: 1 }, uFog: { value: new THREE.Color() }, uFogNear: { value: 30 }, uFogFar: { value: 340 }, uDead: { value: this.biome === 'dread' ? 1 : 0 },
       },
-      vertexShader: `uniform vec2 uCenter; uniform float uR; uniform sampler2D uH; uniform float uTime; uniform float uZone;
+      vertexShader: `uniform vec2 uCenter; uniform float uR; uniform sampler2D uH; uniform float uTime; uniform float uZone; uniform float uDead;
         attribute vec2 aOff; attribute float aRnd; varying float vY; varying vec3 vCol; varying float vDepth;
         void main(){
           vec2 wp = aOff + floor((uCenter - aOff) / (2.0*uR) + 0.5) * 2.0 * uR;
@@ -678,13 +701,13 @@ export class World {
           vY = p.y; vDepth = -mv.z;
           vec3 tip = mix(vec3(0.26, 0.46, 0.1), vec3(0.4, 0.52, 0.14), r2);
           if (r3 > 0.995) tip = r2 > 0.5 ? vec3(0.9, 0.75, 0.2) : vec3(0.55, 0.35, 0.8);
-          vCol = tip;
+          vCol = mix(tip, vec3(0.2, 0.17, 0.11) * (0.6 + r2 * 0.6), uDead);
         }`,
-      fragmentShader: `uniform float uLight; uniform vec3 uFog; uniform float uFogNear; uniform float uFogFar;
+      fragmentShader: `uniform float uLight; uniform vec3 uFog; uniform float uFogNear; uniform float uFogFar; uniform float uDead;
         varying float vY; varying vec3 vCol; varying float vDepth;
         void main(){
-          vec3 base = vec3(0.07, 0.15, 0.035);
-          vec3 col = mix(base, vCol, smoothstep(0.0, 1.0, vY)) * uLight * 1.55;
+          vec3 base = mix(vec3(0.07, 0.15, 0.035), vec3(0.045, 0.04, 0.03), uDead);
+          vec3 col = mix(base, vCol, smoothstep(0.0, 1.0, vY)) * uLight * mix(1.55, 0.8, uDead);
           col = mix(col, uFog * 1.9, smoothstep(uFogNear, uFogFar, vDepth));
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -744,7 +767,7 @@ export class World {
 
     // spawn plates
     this.plates = [];
-    const plateMat = new THREE.MeshStandardMaterial({ color: 0x6f767c, metalness: 0.9, roughness: 0.35, envMap: this.envTex });
+    const plateMat = new THREE.MeshStandardMaterial({ color: this.biome === 'dread' ? 0x3a3532 : 0x6f767c, metalness: 0.9, roughness: this.biome === 'dread' ? 0.55 : 0.35, envMap: this.envTex, envMapIntensity: this.biome === 'dread' ? 0.3 : 1 });
     const plateGeo = new THREE.CylinderGeometry(0.8, 0.9, 0.18, 32);
     const mouthX = -6;
     for (let i = 0; i < 24; i++) {
@@ -869,7 +892,7 @@ export class World {
       mp.setXYZ(i, x, y, z);
     }
     mp.needsUpdate = true;
-    this.motes.material.opacity = 0.15 + 0.55 * this.dayFactor;
+    this.motes.material.opacity = this.biome === 'dread' ? 0.12 : 0.15 + 0.55 * this.dayFactor;
   }
 }
 

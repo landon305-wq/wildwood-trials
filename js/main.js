@@ -6,6 +6,7 @@ import { AudioEngine } from './audio.js';
 import { Net } from './net.js';
 import { Game } from './game.js';
 import { rng } from './noise.js';
+import { isTouch } from './touch.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -18,7 +19,7 @@ HTMLCanvasElement.prototype.requestPointerLock = function (...a) { try { const p
 const BOT_NAMES = ['Rowan', 'Wren', 'Juniper', 'Cass', 'Thorne', 'Briar', 'Lark', 'Hollis', 'Ember', 'Sage', 'Flint', 'Ivy', 'Reed', 'Maren', 'Quill', 'Fenn', 'Tamsin', 'Corin', 'Linnea', 'Bram', 'Isla', 'Dax', 'Nell', 'Orrin', 'Petra', 'Kestrel', 'Soren', 'Ada', 'Bastian', 'Mira', 'Ansel', 'Odette'];
 
 // ---------- settings ----------
-const DEFAULTS = { name: '', look: null, quality: 1, music: 0.6, sfx: 0.8, sens: 1, invertY: false, fov: 72, difficulty: 'normal', textHints: false };
+const DEFAULTS = { name: '', look: null, quality: isTouch() ? 0 : 1, music: 0.6, sfx: 0.8, sens: 1, invertY: false, fov: 72, difficulty: 'normal', textHints: false };
 function loadSettings() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('wwt-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; } }
 function saveSettings() { try { localStorage.setItem('wwt-settings', JSON.stringify(app.settings)); } catch (e) { } }
 
@@ -67,6 +68,7 @@ let preview = null;
 })();
 
 $('enterBtn').onclick = () => {
+  if (isTouch()) { try { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.then?.(() => screen.orientation?.lock?.('landscape').catch(() => { })).catch(() => { }); } catch (e) { } }
   app.audio.init(); app.audio.setVolumes(app.settings.music, app.settings.sfx); app.audio.setMode('menu');
   $('splash').classList.remove('show'); $('menu').classList.add('show');
 };
@@ -131,7 +133,7 @@ function closePanel() { $('panel').classList.add('hidden'); }
 document.querySelector('.menu-buttons').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   app.audio.init(); app.audio.play('click');
-  ({ solo: startSolo, host: hostLobby, join: joinLobby, custom: customize, settings: settingsPanel, howto: howTo, train: startTraining })[b.dataset.act]();
+  ({ solo: startSolo, quick: quickMatch, host: () => hostLobby(), join: joinLobby, custom: customize, settings: settingsPanel, howto: howTo, train: startTraining })[b.dataset.act]();
 });
 
 const howToHtml = `<h2>How to Play</h2>
@@ -142,14 +144,14 @@ const howToHtml = `<h2>How to Play</h2>
 <kbd>Mouse</kbd><span>Look around (click the game to capture the mouse)</span>
 <kbd>Left click</kbd><span>Tap: quick attack (varies each swing). Hold &amp; release: power attack that breaks blocks. Bows: hold to draw</span>
 <kbd>Right click</kbd><span><b>Tap:</b> lock on to the tribute or mutt you're facing (tap again to release). <b>Hold:</b> block (melee or fists), or aim ranged weapons. Block right as a hit lands to <b>parry</b> and stagger the attacker</span>
-<kbd>Right + left mouse</kbd><span>Stab (sword, spear or knife): hold your guard and click</span>
+<kbd>Right + left mouse</kbd><span>Stab (sword, spear or knife): hold your guard and click. With a shield and any other weapon: shield bash (staggers them)</span>
 <kbd>C in water</kbd><span>Dive; swim toward where you look, Space kicks up</span>
 <kbd>Middle mouse</kbd><span>Also locks on; the camera keeps your target in view</span>
 <kbd>Combos</kbd><span>Click again as a swing lands to chain up to 3 hits; the third is a heavy finisher. Attack while sprinting for a lunging strike</span>
 <kbd>V</kbd><span>Grab and throw an enemy to the ground. Goes straight through a block; downed enemies take extra damage</span>
 <kbd>1–5 / Wheel</kbd><span>Switch weapon</span>
 <kbd>R</kbd><span>Hold to aim a throw with your knife, hatchet, spear or trident (longer = stronger), release to throw. Click to use them in melee</span>
-<kbd>E</kbd><span>Pick up · open crates · eat berries · drink & fill canteen · gather stones · take rabbit meat</span>
+<kbd>E</kbd><span>Pick up · pry open supply crates at the Cornucopia · eat berries · drink & fill canteen · gather stones · take rabbit meat</span>
 <kbd>Q</kbd><span>Quick-heal (bandage → splint → medkit)</span>
 <kbd>F / G</kbd><span>Eat food / drink from canteen</span>
 <kbd>T</kbd><span>Climb a tree (stand at the trunk). <kbd>W/S</kbd> climb up/down, <kbd>T</kbd> let go. Perched tributes are hard to spot and mutts can't reach them</span>
@@ -164,11 +166,13 @@ const howToHtml = `<h2>How to Play</h2>
 <p class="muted">Hunger and thirst drain constantly (faster when sprinting); at zero they hurt you. Low hunger or thirst shrinks your stamina. Eat and drink above 55 to slowly heal.</p>
 <p class="muted"><b>Injuries:</b> blades cause <b>bleeding</b> (bandage it, or it turns into <b>infection</b>). Blunt hits and long falls can <b>break legs</b> (you limp, can't sprint — use a splint). Head hits cause <b>concussion</b> (blurred vision). Arm wounds slow your attacks. Medicine kits cure almost anything.</p>
 <p class="muted"><b>Rest:</b> your Rest bar drains over time (faster at night away from a fire). When it's low your stamina shrinks and your aim wavers. Sleep to recover, but sleeping tributes are easy prey.</p>
-<p class="muted"><b>Food:</b> red and blue berries are safe. <b>Dark purple berries are deadly.</b> <b>Hunt</b> rabbits, deer and boars (boars fight back!) and butcher them with <kbd>E</kbd>. Raw meat can make you sick, so cook it at a campfire. Untreated river water can also make you sick; iodine purifies it.</p>
+<p class="muted"><b>Food:</b> red and blue berries are safe. <b>Dark purple berries are deadly.</b> <b>Hunt</b> rabbits, deer and boars (boars fight back!) and butcher them with <kbd>E</kbd>. Raw meat can make you sick, so cook it at a campfire. Lakes and rivers are safe to drink from.</p>
 <p class="muted"><b>Combat:</b> head hits deal extra damage, hits from behind deal 35% more, sleeping targets take 50% more. Blocking frontal melee costs stamina. Arrows can be recovered from trees and the ground.</p>
 <p class="muted"><b>Armor:</b> leather armor, scale mail and iron helmets absorb part of each hit and reduce bleeding, until they break. Scale mail slows you a little.</p>
+<p class="muted"><b>Shields:</b> wooden and iron shields ride on your left arm with any one-handed weapon. Block to raise it: it stops almost all of a hit, survives power attacks and catches arrows from the front. Even lowered it sometimes deflects an arrow. It splinters after enough punishment. Two-handers and bows sling it on your back.</p>
+<p class="muted"><b>Phones:</b> play sideways. Left thumb: joystick (push to the edge to sprint). Right thumb: drag to look. Buttons for attack, block, jump, roll and the rest; tap a weapon in the bar to switch.</p>
 <h3>The Arena</h3>
-<p class="muted">All supplies start at the <b>Cornucopia</b>; there are no crates in the woods. The arena won't let you hide forever: <b>stray too far from every other tribute and from the Cornucopia and a herder mutt comes for you</b>, driving you back toward them. Listen for crows gathering overhead; that's your warning. You can fight it, but it's big and it bites hard. Packs of <b>mutts</b> are also released over time, a <b>toxic fog</b> rolls through the woods, and a <b>feast</b> lures everyone to the center. Sponsors drop silver parachutes to tributes who impress them. Listen closely: wounded tributes scream, and everyone nearby can hear it.</p>`;
+<p class="muted">All supplies start at the <b>Cornucopia</b>: the best weapons and shields stand on weapon racks, and sealed crates hold more. There are no crates in the woods. Three arenas: the <b>Wildwood</b>, the <b>Sunken Sands</b> and <b>The Hollow</b>, a dead forest under a blood moon where night never ends. The arena won't let you hide forever: <b>stray too far from every other tribute and from the Cornucopia and a herder mutt comes for you</b>, driving you back toward them. Listen for crows gathering overhead; that's your warning. You can fight it, but it's big and it bites hard. Packs of <b>mutts</b> are also released over time, a <b>toxic fog</b> rolls through the woods, and a <b>feast</b> lures everyone to the center. Sponsors drop silver parachutes to tributes who impress them. Listen closely: wounded tributes scream, and everyone nearby can hear it.</p>`;
 function howTo() { panel(howToHtml); }
 
 function settingsPanel(onClose) {
@@ -267,12 +271,14 @@ async function ensureWorld(biome) {
   old.dispose(); app.world = nw; setWeaponEnv(nw.envTex); buildPreview();
   $('splash').classList.remove('show');
 }
-const pickMap = () => Math.random() < 0.5 ? 'desert' : 'forest';
+export const MAPS = { forest: 'Wildwood', desert: 'Sunken Sands', dread: 'The Hollow' };
+const pickMap = (m) => MAPS[m] ? m : ['forest', 'desert', 'dread'][Math.floor(Math.random() * 3)];
 app.ensureWorld = ensureWorld; // handy for debugging from the console
+app.startSoloOn = (map) => { const seed = Math.floor(Math.random() * 1e9); startGame({ mode: 'solo', seed, myId: 't0', map, difficulty: app.settings.difficulty, roster: makeRoster([{ name: app.settings.name, look: app.settings.look, owner: 'host', strength: myStrength() }], seed) }); };
 async function startGame(opts) {
   closePanel();
   if (opts.mode === 'training') opts.map = 'forest';
-  opts.map = opts.map || pickMap();
+  opts.map = pickMap(opts.map);
   $('menu').classList.remove('show');
   await ensureWorld(opts.map);
   $('menu').classList.remove('show');
@@ -295,41 +301,111 @@ app.toMenu = () => {
 app.hostLeft = () => { app.toMenu(); panel(`<h2>Lobby closed</h2><p class="muted">The host left the match.</p>`); };
 
 // ---------- private lobbies ----------
-async function hostLobby() {
-  panel(`<h2>Private Lobby</h2><p class="muted">Creating lobby…</p>`, () => { if (!app.game && app.net) { app.net.close(); app.net = null; } });
-  const net = app.net = new Net();
-  let code;
-  try { code = await net.host(); } catch (e) { panel(`<h2>Private Lobby</h2><p class="err">${e.message}</p>`); app.net = null; return; }
+const QM_SLOTS = 6, qmCode = (i) => 'QUICK' + i;
+async function hostLobby(quick = null) {
+  const title = quick ? 'Quick Match' : 'Private Lobby';
+  let net = quick?.net, code = quick?.code;
+  if (!net) {
+    panel(`<h2>${title}</h2><p class="muted">Creating lobby…</p>`, () => { if (!app.game && app.net) { app.net.close(); app.net = null; } });
+    net = app.net = new Net();
+    try { code = await net.host(); } catch (e) { panel(`<h2>${title}</h2><p class="err">${e.message}</p>`); app.net = null; return; }
+  }
+  app.net = net;
   const players = [{ peer: 'host', name: app.settings.name, look: app.settings.look, strength: myStrength() }];
+  let map = quick ? 'random' : (app.settings.lobbyMap || 'random'), startAt = quick ? performance.now() + 45000 : 0, tick = null;
+  const left = () => Math.max(0, Math.ceil((startAt - performance.now()) / 1000));
+  const begin = () => {
+    clearInterval(tick); if (app.game || app.net !== net) return;
+    const seed = Math.floor(Math.random() * 1e9), m = pickMap(map === 'random' ? null : map);
+    const roster = makeRoster(players.map(p => ({ name: p.name, look: p.look, owner: p.peer, strength: p.strength })), seed);
+    for (const p of players) if (p.peer !== 'host') {
+      const mine = roster.find(r => r.owner === p.peer && !r.bot);
+      net.send(p.peer, { type: 'start', roster, seed, map: m, difficulty: app.settings.difficulty, myId: mine.id });
+    }
+    net.on('hello', (msg, from) => net.send(from, { type: 'reject', reason: 'That match has already started.' }));
+    startGame({ mode: 'host', seed, map: m, roster, difficulty: app.settings.difficulty, myId: roster.find(r => r.owner === 'host' && !r.bot).id });
+  };
+  const mapChips = () => `<div class="row"><label>Map</label><div class="chips" id="lMap">${[['random', 'Random'], ...Object.entries(MAPS)].map(([k, n]) => `<button class="chip ${map === k ? 'on' : ''}" data-m="${k}">${n}</button>`).join('')}</div></div>`;
   const render = () => {
     if (app.game || app.net !== net) return;
+    if (quick) {
+      panel(`<h2>Quick Match</h2><p class="muted">You're hosting an open lobby. Anyone who picks Quick Match joins you; empty spots are filled with bots.</p>
+        <div class="code" id="qmLeft">${left()}</div><p class="muted" style="text-align:center;font-size:13px">seconds until the Trials begin · ${players.length} / 24 players</p>
+        <ul class="plist">${players.map(p => `<li>${escAttr(p.name)}<span class="muted">${p.peer === 'host' ? 'host' : 'player'}</span></li>`).join('')}</ul>
+        <div class="actions"><button class="btn" id="lStart">Start now</button></div>`, () => { clearInterval(tick); net.close(); app.net = null; });
+      $('lStart').onclick = begin; return;
+    }
     panel(`<h2>Private Lobby</h2><p class="muted">Share this code with friends. Empty spots are filled with bots.</p>
       <div class="code">${code}</div>
       <p class="muted" style="text-align:center;font-size:13px">${players.length} / 24 players · ${24 - players.length} bots</p>
       <ul class="plist">${players.map(p => `<li>${escAttr(p.name)}<span class="muted">${p.peer === 'host' ? 'host' : 'player'}</span></li>`).join('')}</ul>
+      ${mapChips()}
       <div class="row"><label>Bot difficulty</label><div class="chips" id="lDiff">${['easy', 'normal', 'hard'].map(d => `<button class="chip ${app.settings.difficulty === d ? 'on' : ''}" data-d="${d}">${d}</button>`).join('')}</div></div>
       <div class="actions"><button class="btn ghost" id="copyCode">Copy code</button><button class="btn" id="lStart">Start the Trials</button></div>`, () => { net.close(); app.net = null; });
+    $('lMap').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; map = b.dataset.m; app.settings.lobbyMap = map; saveSettings(); broadcastLobby(); render(); };
     $('lDiff').onclick = (e) => { const b = e.target.closest('[data-d]'); if (!b) return; app.settings.difficulty = b.dataset.d; saveSettings(); render(); };
     $('copyCode').onclick = () => { navigator.clipboard?.writeText(code).catch(() => { }); $('copyCode').textContent = 'Copied'; };
-    $('lStart').onclick = () => {
-      const seed = Math.floor(Math.random() * 1e9), map = pickMap();
-      const roster = makeRoster(players.map(p => ({ name: p.name, look: p.look, owner: p.peer, strength: p.strength })), seed);
-      for (const p of players) if (p.peer !== 'host') {
-        const mine = roster.find(r => r.owner === p.peer && !r.bot);
-        net.send(p.peer, { type: 'start', roster, seed, map, difficulty: app.settings.difficulty, myId: mine.id });
-      }
-      net.on('hello', (m, from) => net.send(from, { type: 'reject', reason: 'That match has already started.' }));
-      startGame({ mode: 'host', seed, map, roster, difficulty: app.settings.difficulty, myId: roster.find(r => r.owner === 'host' && !r.bot).id });
-    };
+    $('lStart').onclick = begin;
   };
-  const broadcastLobby = () => net.broadcast({ type: 'lobby', code, players: players.map(p => ({ name: p.name, host: p.peer === 'host' })) });
+  const broadcastLobby = () => net.broadcast({ type: 'lobby', code: quick ? 'Quick Match' : code, quick: !!quick, left: quick ? left() : 0, map: MAPS[map] || 'Random map', players: players.map(p => ({ name: p.name, host: p.peer === 'host' })) });
   net.on('hello', (m, from) => {
-    if (players.length >= 24) { net.send(from, { type: 'reject', reason: 'Lobby is full.' }); return; }
+    if (players.length >= 24 || (quick && left() < 3)) { net.send(from, { type: 'reject', reason: 'Lobby is full.' }); return; }
+    if (!!m.quick !== !!quick) { net.send(from, { type: 'reject', reason: 'Not a quick match.' }); return; }
+    if (quick) startAt = Math.max(startAt, performance.now() + 15000); // give newcomers a moment
     if (!players.some(p => p.peer === from)) players.push({ peer: from, name: String(m.name || 'Tribute').slice(0, 16), look: sanitizeLook(m.look), strength: Math.max(0.85, Math.min(1.25, +m.strength || 1)) });
     broadcastLobby(); render();
   });
   net.on('_leave', (m, from) => { const i = players.findIndex(p => p.peer === from); if (i > 0) { players.splice(i, 1); broadcastLobby(); render(); } });
+  if (quick) {
+    let lastMerge = performance.now();
+    tick = setInterval(async () => {
+      if (app.game || app.net !== net) { clearInterval(tick); return; }
+      const el = $('qmLeft'); if (el) el.textContent = left(); broadcastLobby();
+      // alone in a higher slot? fold into an earlier open lobby so players don't end up split
+      if (players.length === 1 && quick.slot > 0 && performance.now() - lastMerge > 7000 && left() > 8) {
+        lastMerge = performance.now();
+        const found = await findQuick(quick.slot);
+        if (found && app.net === net && players.length === 1 && !app.game) { clearInterval(tick); net.close(); clientLobby(found.net, found.m); return; }
+      }
+      if (left() <= 0) begin();
+    }, 1000);
+  }
   render();
+}
+// ---------- quick match: join the first open public lobby, or open one ----------
+function tryQuick(i) {
+  return new Promise((res) => {
+    const net = new Net(); let done = false;
+    const fail = () => { if (done) return; done = true; net.close(); res(null); };
+    net.join(qmCode(i), true, 6000).then(() => {
+      net.on('lobby', (m) => { if (done) return; done = true; res({ net, m, slot: i }); });
+      net.on('reject', fail); net.on('_hostLeft', fail);
+      net.toHost({ type: 'hello', quick: true, name: app.settings.name, look: app.settings.look, strength: myStrength() });
+      setTimeout(fail, 4000);
+    }).catch(fail);
+  });
+}
+async function findQuick(below = QM_SLOTS) {
+  const res = await Promise.all(Array.from({ length: below }, (_, i) => tryQuick(i)));
+  const best = res.find(Boolean);
+  for (const r of res) if (r && r !== best) r.net.close();
+  return best || null;
+}
+async function quickMatch() {
+  let cancelled = false;
+  panel(`<h2>Quick Match</h2><p class="muted">Looking for an open match…</p>`, () => { cancelled = true; if (!app.game && app.net) { app.net.close(); app.net = null; } });
+  if (typeof window.Peer !== 'function') { panel(`<h2>Quick Match</h2><p class="err">Networking library failed to load. Check your connection.</p>`); return; }
+  const found = await findQuick();
+  if (cancelled) { found?.net.close(); return; }
+  if (found) { clientLobby(found.net, found.m); return; }
+  // nobody is waiting: open the first free slot and wait for others
+  for (let i = 0; i < QM_SLOTS; i++) {
+    const net = new Net();
+    try { await net.host(qmCode(i)); } catch (e) { net.close(); continue; }
+    if (cancelled) { net.close(); return; }
+    hostLobby({ net, code: qmCode(i), slot: i }); return;
+  }
+  panel(`<h2>Quick Match</h2><p class="err">Every quick-match lobby is busy right now. Try again in a minute, or create a private lobby.</p>`);
 }
 function sanitizeLook(l) {
   const ok = (v, list) => list.includes(v) ? v : list[0];
@@ -345,22 +421,29 @@ function joinLobby() {
     <div class="actions"><button class="btn" id="jGo">Join</button></div>`);
   const go = async () => {
     const code = $('jCode').value; $('jErr').textContent = 'Connecting…'; $('jGo').disabled = true;
-    const net = app.net = new Net();
-    try { await net.join(code); } catch (e) { $('jErr').textContent = e.message; $('jGo').disabled = false; app.net = null; return; }
-    net.on('lobby', (m) => {
-      if (app.game) return;
-      panel(`<h2>Lobby ${escAttr(m.code)}</h2><p class="muted">Waiting for the host to start…</p>
-        <ul class="plist">${m.players.map(p => `<li>${escAttr(p.name)}<span class="muted">${p.host ? 'host' : 'player'}</span></li>`).join('')}</ul>
-        <p class="muted" style="font-size:13px">${24 - m.players.length} spots will be filled by bots.</p>`, () => { net.close(); app.net = null; });
-    });
-    net.on('reject', (m) => { net.close(); app.net = null; panel(`<h2>Can't join</h2><p class="err">${escAttr(m.reason)}</p>`); });
-    net.on('start', (m) => startGame({ mode: 'client', seed: m.seed, map: m.map || 'forest', roster: m.roster, myId: m.myId, difficulty: m.difficulty }));
-    net.on('_hostLeft', () => { if (!app.game) { app.net = null; panel(`<h2>Lobby closed</h2><p class="muted">The host closed the lobby.</p>`); } });
+    const net = new Net();
+    try { await net.join(code); } catch (e) { $('jErr').textContent = e.message; $('jGo').disabled = false; return; }
+    clientLobby(net, null);
     net.toHost({ type: 'hello', name: app.settings.name, look: app.settings.look, strength: myStrength() });
   };
   $('jGo').onclick = go;
   $('jCode').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   setTimeout(() => $('jCode').focus(), 50);
+}
+
+function clientLobby(net, first) {
+  app.net = net;
+  const show = (m) => {
+    if (app.game || app.net !== net) return;
+    panel(`<h2>${m.quick ? 'Quick Match' : 'Lobby ' + escAttr(m.code)}</h2><p class="muted">${m.quick ? `Starting in <b>${m.left}</b> s` : 'Waiting for the host to start…'} · ${escAttr(m.map || 'Random map')}</p>
+      <ul class="plist">${m.players.map(p => `<li>${escAttr(p.name)}<span class="muted">${p.host ? 'host' : 'player'}</span></li>`).join('')}</ul>
+      <p class="muted" style="font-size:13px">${24 - m.players.length} spots will be filled by bots.</p>`, () => { net.close(); app.net = null; });
+  };
+  net.on('lobby', show);
+  net.on('reject', (m) => { net.close(); app.net = null; panel(`<h2>Can't join</h2><p class="err">${escAttr(m.reason)}</p>`); });
+  net.on('start', (m) => startGame({ mode: 'client', seed: m.seed, map: m.map || 'forest', roster: m.roster, myId: m.myId, difficulty: m.difficulty }));
+  net.on('_hostLeft', () => { if (!app.game) { app.net = null; panel(`<h2>Lobby closed</h2><p class="muted">The host closed the lobby.</p>`); } });
+  if (first) show(first);
 }
 
 // ---------- pause / end ----------

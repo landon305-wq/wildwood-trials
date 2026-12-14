@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { Humanoid, Mutt, Rabbit, Bird, surfaceTex } from './character.js';
-import { WEAPONS, CONSUMABLES, ARMOR, itemLabel, rollWeapon, ammoFor, rollSupply, packContents, buildWeaponMesh, buildItemMesh, buildParachute } from './weapons.js';
+import { WEAPONS, CONSUMABLES, ARMOR, shieldHand, itemLabel, rollWeapon, buildWeaponMesh as _bwm, buildShieldMesh, ammoFor, rollSupply, packContents, buildWeaponMesh, buildItemMesh, buildParachute } from './weapons.js';
 import { U } from './world.js';
-import { deckPoint } from './desert.js';
+import { deckPoint, shipWorld, hullHW } from './desert.js';
 import { rng, clamp, lerp, angDiff } from './noise.js';
 import { Hud } from './hud.js';
 import { AmbientLife } from './life.js';
 import { Underwater } from './underwater.js';
+import { TouchControls, isTouch } from './touch.js';
 
 const DIFF = {
   easy: { acc: 0.11, react: 0.8, aggr: 0.6, block: 0.08, sight: 0.75 },
@@ -21,7 +22,7 @@ const DAY_LEN = 540, START_TOD = 0.3;
 export const isoLimit = (time, alive) => Math.max(60, 230 - Math.max(0, time) * 0.13 - (24 - alive) * 2.5);
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
-const ANIMS = ['slash', 'heavy', 'thrust', 'stab', 'punch', 'throw', 'reload', 'slashSide', 'slashUp', 'overhead', 'heavySide', 'thrustHigh', 'stabLow', 'hook', 'grab', 'lungeStab', 'stabDown'];
+const ANIMS = ['slash', 'heavy', 'thrust', 'stab', 'punch', 'throw', 'reload', 'slashSide', 'slashUp', 'overhead', 'heavySide', 'thrustHigh', 'stabLow', 'hook', 'grab', 'lungeStab', 'stabDown', 'bash'];
 const STAB_ANIMS = new Set(['thrust', 'thrustHigh', 'stab', 'stabLow', 'lungeStab', 'stabDown']);
 const HEAVY_ANIMS = new Set(['heavy', 'heavySide', 'overhead']), WIDE_ANIMS = new Set(['slashSide', 'heavySide', 'hook']);
 const BEASTS = ['wolf', 'herder', 'bird', 'wisp'];
@@ -32,8 +33,8 @@ class Tribute {
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.yaw = 0; this.pitch = 0;
     this.hp = 100; this.hunger = 100; this.thirst = 100; this.stam = 100; this.maxStam = 100; this.energy = 100;
     this.inj = { bleed: 0, leg: false, arm: false, poison: 0, infect: 0, conc: 0 };
-    this.inv = { w: [{ t: 'fists', n: 1 }], sel: 0, ammo: { arrow: 0, stone: 0, dart: 0 }, c: { bandage: 0, splint: 0, medkit: 0, bread: 0, jerky: 0, apple: 0, meat: 0, cooked: 0, iodine: 0 }, canteen: -1 };
-    this.armor = { body: null, head: null };
+    this.inv = { w: [{ t: 'fists', n: 1 }], sel: 0, ammo: { arrow: 0, stone: 0, dart: 0 }, c: { bandage: 0, splint: 0, medkit: 0, bread: 0, jerky: 0, apple: 0, meat: 0, cooked: 0 }, canteen: -1 };
+    this.armor = { body: null, head: null, shield: null };
     this.alive = true; this.kills = 0; this.action = null; this.cd = 0; this.draw = 0; this.block = false; this.crouch = false; this.sprint = false;
     this.grounded = true; this.swim = false; this.loaded = false; this.stamUse = 0; this.bleedT = 0; this.deadT = 0; this.channel = null;
     this.sleeping = false; this.climb = null; this.isoT = 0; this.isoWarned = false; this.herder = null; this.herderCd = 0; this.dN = 0;
@@ -82,6 +83,7 @@ export class Game {
     if (!this.training) for (let i = 0; i < 36; i++) this.spawnAnimal('rabbit', rr);
     if (!this.training) for (let i = 0; i < 24; i++) this.spawnAnimal('deer', rr);
     if (!this.training) for (let i = 0; i < 14; i++) this.spawnAnimal('boar', rr);
+    if (!this.training) this.buildCache();
     if (this.training) this.setupTraining(); else if (this.isHost) this.spawnInitialLoot();
     this.buildZone(opts.seed);
     this.life = new AmbientLife(this.group, this.world);
@@ -94,8 +96,9 @@ export class Game {
     }
     this.hud = new Hud(this);
     this.bindInput();
+    if (isTouch()) this.touch = new TouchControls(this);
     if (this.net && this.net.peer) this.bindNet();
-    this.audio.setMode('game');
+    this.audio.biome = this.world.biome; this.audio.setMode('game');
     this.hud.announce('Take your positions', 'The Trials begin when the countdown ends. Stay on your plate.', 6);
   }
 
@@ -177,11 +180,12 @@ export class Game {
     if (!t.alive || this.inventoryOpen || this.chatOpen || this.app.paused) { this.pressed = {}; this.released = {}; c.aimPoint = this.aimPoint(); return c; }
     if (this.pressed.KeyZ) this.toggleSleep(t);
     if (t.sleeping) { this.pressed = {}; this.released = {}; return c; }
-    const f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    let f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    const tm = this.touch?.move; if (tm && tm.on && Math.hypot(tm.x, tm.y) > 0.2) { f = -tm.y; s = tm.x; } // on-screen joystick
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw), rx = -fz, rz = fx;
     let mx = fx * f + rx * s, mz = fz * f + rz * s; const l = Math.hypot(mx, mz); if (l > 0) { mx /= l; mz /= l; }
     c.mx = mx; c.mz = mz; c.f = f;
-    c.sprint = !!(k.ShiftLeft || k.ShiftRight) && f > 0;
+    c.sprint = !!(k.ShiftLeft || k.ShiftRight || this.touch?.sprint) && f > 0;
     c.jump = !!this.pressed.Space;
     if (this.pressed.KeyC) this.crouchToggle = !this.crouchToggle;
     if (c.sprint || c.jump) this.crouchToggle = false;
@@ -193,6 +197,7 @@ export class Game {
     c.aim = this.mouse.r && w.kind !== 'melee';
     // stab: hold your guard (right mouse) and click — swords, spears and knives
     c.stab = c.block && !!this.pressed.M0 && !!w.stab; if (c.stab) this.stabHeld = true;
+    c.bash = c.block && !!this.pressed.M0 && !w.stab && this.shieldUp(t, true); if (c.bash) this.stabHeld = true;
     if (this.stabHeld) { c.attack = false; if (this.released.M0 || !this.mouse.l) { c.attackReleased = false; this.stabHeld = false; } }
     c.throwAim = !!(k.KeyR || this.pressed.KeyR);
     if (c.attack || c.aim || c.block || c.throwAim || c.grab || t.action || t.draw > 0 || t.perched) c.faceYaw = this.camYaw;
@@ -230,6 +235,7 @@ export class Game {
   // ---------------- main update ----------------
   update(dt) {
     dt = Math.min(dt, 0.05); this.audio.now = this.time;
+    this.touch?.update();
     if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.08; }
     this.updateSky(dt);
     if (this.cutscene) { this.updateCutscene(dt); return; }
@@ -260,7 +266,7 @@ export class Game {
     for (const t of this.tributes) this.animate(t, dt);
     this.updateSwarms(dt);
     this.updatePrints(dt); if (this.training) this.updateTraining(dt); else this.updateAlone(dt);
-    this.updateMutts(dt); this.updateAnimals(dt); this.updateProjectiles(dt); this.updateItems(dt); this.updateParas(dt); this.updateFog(dt); this.updateFires(dt);
+    this.updateMutts(dt); this.updateAnimals(dt); this.updateProjectiles(dt); this.updateItems(dt); this.updateCrates(dt); this.updateParas(dt); this.updateFog(dt); this.updateFires(dt);
     this.particles.update(dt);
     if (this.me.alive) this.findInteraction(); else this.interactPrompt = null;
     const tod = this.tod();
@@ -269,8 +275,9 @@ export class Game {
     this.updateCamera(dt);
     this.world.setTime(tod % 1, this.viewTarget().pos);
     this.world.update(dt, this.camera.position);
-    this.audio.day = this.world.dayFactor;
-    this.life.update(dt, this.camera.position, this.world.dayFactor);
+    const seenDay = this.world.biome === 'dread' ? 0 : this.world.dayFactor;
+    this.audio.day = seenDay;
+    this.life.update(dt, this.camera.position, seenDay);
     this.updateUnderwater(dt);
     for (const i of this.items.values()) if (i.float) { i.mesh.position.y = -0.04 + Math.sin(this.time * 1.6 + i.ph) * 0.05; i.mesh.rotation.z = Math.sin(this.time * 1.1 + i.ph) * 0.12; i.mesh.rotation.y += dt * 0.08; }
     this.audio.listener.x = this.camera.position.x; this.audio.listener.z = this.camera.position.z; this.audio.listener.yaw = this.camYaw;
@@ -492,7 +499,8 @@ export class Game {
     t.aiming = !!(c.aim || t.draw > 0 || (w.kind === 'thrown' && t.action) || t.throwAimT > 0.1);
     if (c.grab && !t.action && t.cd <= 0 && t.stam >= 15) { t.action = { anim: 'grab', t: 0, dur: 0.6, hitAt: 0.32, fired: false, kind: 'grab' }; t.cd = 0.85; t.stam -= 15; t.stamUse = 1; t.charge = 0; t.draw = 0; t.block = false; }
     if (w.kind === 'melee') {
-      if (c.stab) { if (this.canSwing(t)) { t.block = false; t.charge = 0; this.startMelee(t, w, false, true); } }
+      if (c.bash) { if (this.canSwing(t) && t.stam > 12) { t.block = false; t.charge = 0; if (t.action) t.action = null; t.action = { anim: 'bash', t: 0, dur: 0.55, hitAt: 0.42, fired: false, kind: 'bash' }; t.cd = 0.75; t.stam -= 12; t.stamUse = 1; } }
+      else if (c.stab) { if (this.canSwing(t)) { t.block = false; t.charge = 0; this.startMelee(t, w, false, true); } }
       else if (c.instant) { if (c.power) this.startMelee(t, w, true); else if (c.attackPressed) this.startMelee(t, w, false); }
       else {
         // tap = quick attack (several variations), hold = power attack that breaks guards
@@ -536,6 +544,7 @@ export class Game {
       a.fired = true;
       if (a.kind === 'melee') this.meleeHit(t);
       else if (a.kind === 'grab') this.grabHit(t);
+      else if (a.kind === 'bash') this.bashHit(t);
       else if (a.kind === 'reload') { if (t.inv.ammo.arrow > 0) { t.inv.ammo.arrow--; t.loaded = true; this.audio.play('click', t.pos); } }
       else if (a.kind === 'throwStack') {
         const w = t.weapon; if (w.t === a.wt && w.n > 0) { this.fire(t, a.wt, 1, a.aimPoint); this.audio.play('throw', t.pos); w.n--; if (w.n <= 0) this.removeWeapon(t, t.inv.sel); }
@@ -617,6 +626,25 @@ export class Game {
       this.dealDamage(o, { amt: 0, shake, from: t.id }, t);
     }
   }
+  // a shield is usable when one is worn and the weapon in hand leaves the left arm free
+  shieldUp(t, any = false) { return !!(t.armor.shield && shieldHand(t.weapon.t) && (any || t.block)); }
+  wearShield(t, amt) {
+    const S = t.armor.shield; if (!S) return;
+    S.dur -= amt; this.audio.play(S.t === 'ishield' ? 'shieldIron' : 'shieldWood', t.pos);
+    if (S.dur <= 0) { t.armor.shield = null; this.audio.play('break', t.pos); if (t === this.me) this.hud.announce('', `Your ${ARMOR[S.t].name.toLowerCase()} splintered!`, 2); }
+  }
+  bashHit(t) {
+    const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw); let hit = false;
+    for (const o of [...this.tributes, ...this.mutts.values()]) {
+      if (o === t || !o.alive) continue;
+      const dx = o.pos.x - t.pos.x, dz = o.pos.z - t.pos.z, d = Math.hypot(dx, dz);
+      if (d > 2.0 || d < 0.01 || (dx * fx + dz * fz) / d < 0.45 || Math.abs(o.pos.y - t.pos.y) > 1.4) continue;
+      hit = true;
+      this.dealDamage(o, { amt: 6 * (t.strength || 1), from: t.id, loc: 'torso', blunt: 0.12, cause: 'Shield bash', dir: { x: dx / d * 1.4, z: dz / d * 1.4 }, melee: true, guardBreak: true }, t);
+      if (!o.isMutt) this.dealDamage(o, { amt: 0, stagger: 0.85, from: t.id }, t);
+    }
+    if (hit) { this.audio.play(t.armor.shield?.t === 'ishield' ? 'shieldIron' : 'shieldWood', t.pos); if (t === this.me) { this.hitstop = 0.07; this.shake = Math.max(this.shake, 0.3); } }
+  }
   grabHit(t) {
     const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw); let best = null, bd = 1.8;
     for (const o of this.tributes) {
@@ -678,12 +706,17 @@ export class Game {
   fire(t, wt, power, aimPoint, thrownWeapon = false) {
     const w = WEAPONS[wt], fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
     const start = new THREE.Vector3(t.pos.x + fx * 0.5, t.pos.y + (t.crouch ? 1.15 : t.perched ? 1.2 : 1.5), t.pos.z + fz * 0.5);
-    const target = aimPoint || tmpV2.set(start.x + fx * 50, start.y, start.z + fz * 50);
-    const dir = new THREE.Vector3().subVectors(target, start).normalize();
-    const spread = (w.spread || 0.012) * (t.inj.arm ? 2.5 : 1) * (1 + (1 - power) * 2) + (t.inj.conc > 0 ? 0.02 : 0) + (t.sprint ? 0.03 : 0) + (thrownWeapon ? 0.01 : 0) + (t.energy < 20 ? 0.012 : 0);
-    dir.x += (Math.random() - 0.5) * spread * 2; dir.y += (Math.random() - 0.5) * spread * 2; dir.z += (Math.random() - 0.5) * spread * 2; dir.normalize();
-    const speed = thrownWeapon ? w.throwSpd * (0.65 + 0.35 * power) : w.speed * (0.45 + 0.55 * power);
-    const dist = start.distanceTo(target), tt = dist / speed; dir.y += 0.5 * 9.8 * tt * tt / Math.max(dist, 1) * 0.9; dir.normalize();
+    const target = (aimPoint ? tmpV2.copy(aimPoint) : tmpV2.set(start.x + fx * 50, start.y, start.z + fz * 50));
+    { const d = target.distanceTo(start); if (d > 140) target.sub(start).multiplyScalar(140 / d).add(start); } // looking at the sky: aim along the line of sight
+    const speed = thrownWeapon ? w.throwSpd * (0.65 + 0.35 * power) : w.speed * (0.62 + 0.38 * power);
+    // exact launch angle so the shot lands where the crosshair points (gravity 9.8)
+    const hx = target.x - start.x, hz = target.z - start.z, hd = Math.max(0.01, Math.hypot(hx, hz)), dy = target.y - start.y, v2 = speed * speed, G = 9.8;
+    const disc = v2 * v2 - G * (G * hd * hd + 2 * dy * v2);
+    const ang = disc >= 0 ? Math.atan((v2 - Math.sqrt(disc)) / (G * hd)) : Math.PI / 4;
+    const dir = new THREE.Vector3(hx / hd * Math.cos(ang), Math.sin(ang), hz / hd * Math.cos(ang));
+    // a small, round spread: almost none at full draw standing still
+    const spread = (w.spread || 0.012) * (t.inj.arm ? 2 : 1) * (0.3 + (1 - power) * 1.3) + (t.inj.conc > 0 ? 0.012 : 0) + (t.sprint ? 0.014 : 0) + (thrownWeapon ? 0.006 : 0) + (t.energy < 20 ? 0.006 : 0);
+    if (spread > 0) { const a = Math.random() * Math.PI * 2, m = Math.sqrt(Math.random()) * spread, ux = -dir.z, uz = dir.x, ul = Math.hypot(ux, uz) || 1; dir.x += Math.cos(a) * m * ux / ul; dir.z += Math.cos(a) * m * uz / ul; dir.y += Math.sin(a) * m; dir.normalize(); }
     const kind = thrownWeapon ? wt : w.ammo === 'arrow' ? 'arrow' : w.ammo === 'stone' ? 'stone' : w.ammo === 'dart' ? 'dart' : wt;
     const recover = thrownWeapon ? { k: 'w', t: wt, n: 1 } : kind === 'arrow' ? { k: 'a', t: 'arrow', n: 1 } : kind === 'tknife' ? { k: 'w', t: 'tknife', n: 1 } : null;
     const p = {
@@ -802,9 +835,20 @@ export class Game {
     let amt = d.amt, blocked = false, bleedMul = 1;
     if (d.dir && d.dir.n) { const l = Math.hypot(d.dir.x, d.dir.z) || 1; d.dir = { x: d.dir.x / l, z: d.dir.z / l }; }
     if (t.sleeping) { t.sleeping = false; if (t === this.me) this.hud.announce('', 'You are attacked in your sleep!', 2); }
+    const sh = this.shieldUp(t, true) && d.dir && !d.fall && !d.gas;
+    if (sh && !d.melee && d.amt > 0) { // arrows, darts, stones and thrown weapons from the front
+      const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw), l = Math.hypot(d.dir.x, d.dir.z) || 1, front = -(fx * d.dir.x + fz * d.dir.z) / l;
+      if (front > (t.block ? 0.25 : 0.6) && (t.block || (d.loc !== 'head' && d.loc !== 'leg' && Math.random() < 0.4))) {
+        this.wearShield(t, d.amt * 0.5); this.particles.spark(tmpV.copy(t.pos).setY(t.pos.y + 1.2), 5); return;
+      }
+    }
     if (t.block && d.melee && d.dir) {
       const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
       if (-(fx * d.dir.x + fz * d.dir.z) > 0.3 && d.grab) { t.block = false; }
+      else if (-(fx * d.dir.x + fz * d.dir.z) > 0.3 && d.guardBreak && sh && d.cause !== 'Shield bash') { // the shield takes the power blow
+        blocked = true; amt *= 1 - ARMOR[t.armor.shield.t].red * 0.8; t.stam -= d.amt * 1.1; t.stamUse = 1; t.flinchT = 0.3; this.wearShield(t, d.amt * 0.8);
+        if (t.stam <= 0) { t.stam = 0; t.block = false; t.cd = 1.0; }
+      }
       else if (-(fx * d.dir.x + fz * d.dir.z) > 0.3 && d.guardBreak) {
         t.block = false; t.cd = 1.0; t.flinchT = 0.6; amt *= 0.6; this.audio.play('clang', t.pos); this.audio.play('break', t.pos, 0.6);
       } else if (-(fx * d.dir.x + fz * d.dir.z) > 0.3 && this.time - (t.blockStart || 0) < 0.3) {
@@ -813,8 +857,10 @@ export class Game {
         const atk = d.from && this.tmap.get(d.from); if (atk) this.dealDamage(atk, { amt: 0, stagger: 0.9, from: t.id }, t);
         return;
       } else if (-(fx * d.dir.x + fz * d.dir.z) > 0.3) {
-        blocked = true; amt *= t.weapon.t === 'fists' ? 0.5 : 0.2; t.stam -= d.amt * 1.3; t.stamUse = 1;
-        this.audio.play('clang', t.pos); this.particles.spark(tmpV.copy(t.pos).setY(t.pos.y + 1.3), 8);
+        blocked = true;
+        if (sh) { amt *= 1 - ARMOR[t.armor.shield.t].red; t.stam -= d.amt * 0.6; this.wearShield(t, d.amt * 0.5); }
+        else { amt *= t.weapon.t === 'fists' ? 0.5 : 0.2; t.stam -= d.amt * 1.3; this.audio.play('clang', t.pos); }
+        t.stamUse = 1; this.particles.spark(tmpV.copy(t.pos).setY(t.pos.y + 1.3), sh ? 4 : 8);
         if (t.stam <= 0) { t.stam = 0; t.block = false; t.cd = 1.0; if (t === this.me) this.hud.announce('', 'Guard broken!', 1.5); }
       }
     }
@@ -864,7 +910,7 @@ export class Game {
     if (t.inv.canteen >= 0) loot.push({ k: 'c', t: 'canteen', n: 1 });
     if (t.loaded) loot.push({ k: 'a', t: 'arrow', n: 1 });
     if (t.tracker) { loot.push({ k: 'k', t: 'tracker', n: 1 }); t.tracker = false; }
-    for (const s of ['body', 'head']) if (t.armor[s]) loot.push({ k: 'r', t: t.armor[s].t, n: 1, dur: t.armor[s].dur });
+    for (const s of ['body', 'head', 'shield']) if (t.armor[s]) loot.push({ k: 'r', t: t.armor[s].t, n: 1, dur: t.armor[s].dur });
     const drops = loot.map((it, i) => { const a = i * 2.4; return { it, p: [t.pos.x + Math.cos(a) * 0.9, t.pos.z + Math.sin(a) * 0.9] }; });
     if (this.isHost) { this.spawnItems(drops); this.onDeath(t.id, killerId, cause); }
     else this.net?.toHost({ type: 'dead', id: t.id, killer: killerId, cause, drops, pos: [t.pos.x, t.pos.y, t.pos.z] });
@@ -1264,17 +1310,76 @@ export class Game {
   }
 
   // ---------------- items & interaction ----------------
+  // ---------------- weapon racks and supply crates at the Cornucopia ----------------
+  buildCache() {
+    const W = this.world, racks = [], crates = []; this.cacheCols = [];
+    if (W.biome === 'desert') { // on the ship's deck, along the rails
+      for (const [lx, side] of [[-5, 1], [-5, -1], [5, 1], [5, -1]]) { const lz = side * (hullHW(lx) - 1.1), [x, z] = shipWorld(lx, lz); racks.push({ x, z, yaw: 0.4 + (side > 0 ? Math.PI : 0) }); }
+      for (const [lx, lz] of [[-9, 0.5], [9.5, -0.6], [1.5, 2.2]]) { const [x, z] = shipWorld(lx, lz); crates.push({ x, z }); }
+      for (const a of [0.9, 2.6, 4.2, 5.6]) { let d = 38; while (d < 60 && W.waterDepth(Math.cos(a) * d, Math.sin(a) * d) > 0) d += 2; crates.push({ x: Math.cos(a) * (d + 2), z: Math.sin(a) * (d + 2) }); }
+    } else { // an arc of racks in front of the horn's mouth, crates scattered among the supplies
+      for (const a of [-0.95, -0.42, 0.42, 0.95]) { const x = -6 + Math.cos(Math.PI + a) * 10.5, z = Math.sin(Math.PI + a) * 10.5; racks.push({ x, z, yaw: Math.atan2(x + 6, z) }); }
+      for (const [a, d] of [[2.2, 15], [-2.3, 16], [2.75, 19], [-2.8, 18.5], [1.5, 13], [-1.45, 13.5], [3.12, 23]]) crates.push({ x: -6 + Math.cos(a) * d, z: Math.sin(a) * d });
+    }
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6e4a2a, roughness: 0.85 }), dark = new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.9 }), iron = new THREE.MeshStandardMaterial({ color: 0x4d5257, metalness: 0.8, roughness: 0.5 });
+    const box = (w, h, d, m, x, y, z, p) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
+    this.racks = racks.map((rk) => {
+      const g = new THREE.Group(), y = W.heightAt(rk.x, rk.z); g.position.set(rk.x, y, rk.z); g.rotation.y = rk.yaw;
+      for (const sx of [-0.95, 0.95]) { box(0.09, 1.55, 0.09, wood, sx, 0.77, -0.28, g); box(0.09, 0.09, 0.7, dark, sx, 0.05, -0.1, g); }
+      box(2.0, 0.08, 0.08, wood, 0, 1.22, -0.28, g); box(2.0, 0.07, 0.07, wood, 0, 0.14, 0.12, g);
+      for (let i = 0; i < 5; i++) box(0.05, 0.05, 0.12, iron, -0.8 + i * 0.4, 1.22, -0.2, g);
+      this.group.add(g); this.cacheCols.push(W.addCollider(rk.x - Math.sin(rk.yaw) * 0.25, rk.z - Math.cos(rk.yaw) * 0.25, 0.35, y + 1.5, 'h'));
+      const fx = Math.sin(rk.yaw), fz = Math.cos(rk.yaw), sx = Math.cos(rk.yaw), sz = -Math.sin(rk.yaw);
+      return { ...rk, slots: [-0.6, -0.2, 0.2, 0.6].map(o => ({ x: rk.x + sx * o + fx * 0.08, z: rk.z + sz * o + fz * 0.08 })) };
+    });
+    const plank = new THREE.MeshStandardMaterial({ color: 0x8a6239, roughness: 0.85 });
+    this.crates = crates.map((c, i) => {
+      const y = W.heightAt(c.x, c.z), g = new THREE.Group(); g.position.set(c.x, y, c.z); g.rotation.y = Math.atan2(-6 - c.x, -c.z) + Math.PI;
+      box(1.1, 0.7, 0.75, plank, 0, 0.35, 0, g);
+      for (const sx of [-0.5, 0.5]) box(0.07, 0.72, 0.78, iron, sx, 0.36, 0, g);
+      const lid = new THREE.Group(); lid.position.set(0, 0.7, -0.375); g.add(lid);
+      box(1.14, 0.1, 0.79, plank, 0, 0.05, 0.375, lid); box(0.08, 0.11, 0.8, iron, -0.5, 0.05, 0.375, lid); box(0.08, 0.11, 0.8, iron, 0.5, 0.05, 0.375, lid); box(0.16, 0.14, 0.04, iron, 0, -0.02, 0.78, lid);
+      this.group.add(g); this.cacheCols.push(W.addCollider(c.x, c.z, 0.62, y + 0.85, 'h'));
+      return { id: i, x: c.x, z: c.z, y, yaw: g.rotation.y, open: false, lid, openT: 0 };
+    });
+  }
+  openCrate(id) {
+    const c = this.crates?.[id]; if (!c || c.open) return false;
+    c.open = true; this.audio.play('crateOpen', tmpV.set(c.x, c.y + 0.6, c.z)); return true;
+  }
+  hostOpenCrate(id) {
+    if (!this.openCrate(id)) return;
+    this.net?.broadcast({ type: 'crate', id });
+    const c = this.crates[id], r = this.rand, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), out = [];
+    const roll = () => { const x = r(); return x < 0.32 ? rollWeapon(r, r() < 0.3 ? 'high' : 'mid') : x < 0.47 ? { k: 'r', t: r() < 0.25 ? 'ishield' : 'wshield', n: 1 } : x < 0.6 ? { k: 'r', t: r() < 0.5 ? 'leather' : 'helmet', n: 1 } : x < 0.8 ? { k: 'p', t: 'pack', n: 1, items: packContents(r, true) } : rollSupply(r, true); };
+    const n = 2 + (r() < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) { const it = roll(), s = (i - (n - 1) / 2) * 0.55; out.push({ it, p: [c.x + fx * 1.0 + fz * s, c.z + fz * 1.0 - fx * s] }); const am = it.k === 'w' && ammoFor(it.t, r); if (am) out.push({ it: am, p: [c.x + fx * 1.4 + fz * s, c.z + fz * 1.4 - fx * s] }); }
+    this.spawnItems(out);
+  }
+  updateCrates(dt) {
+    for (const c of this.crates || []) {
+      if (c.open && c.openT < 1) { c.openT = Math.min(1, c.openT + dt * 2.2); const e = 1 - Math.pow(1 - c.openT, 3); c.lid.rotation.x = -1.95 * e - Math.sin(c.openT * Math.PI) * 0.15; }
+      // bots near a closed crate pry it open
+      if (!c.open && this.isHost && this.phase === 'play') for (const t of this.tributes) if (t.bot && t.alive && !t.channel && Math.hypot(t.pos.x - c.x, t.pos.z - c.z) < 1.8 && Math.random() < dt * 0.6) { this.hostOpenCrate(c.id); break; }
+    }
+  }
   spawnInitialLoot() {
     // Everything starts at the Cornucopia — there are no supply crates in the woods.
     const r = this.rand, out = [];
     const near = (rad0, rad1) => { const a = r() * Math.PI * 2, d = rad0 + r() * (rad1 - rad0); return [Math.cos(a) * d, Math.sin(a) * d]; };
     out.push({ it: { k: 'k', t: 'tracker', n: 1 }, p: [-2.2, 0.2] }); // one tracking kit, deep in the mouth of the horn
-    for (let i = 0; i < 3; i++) { const w = rollWeapon(r, 'high'); const p = [-7 + r() * 5, (r() - 0.5) * 5]; out.push({ it: w, p }); const am = ammoFor(w.t, r); if (am) out.push({ it: am, p: [p[0] + 0.6, p[1] + 0.4] }); }
+    // weapon racks: the best weapons stand on the racks around the horn, with shields
+    this.racks.forEach((rk, ri) => rk.slots.forEach((sl, si) => {
+      const it = si === 3 && ri % 2 === 1 ? { k: 'r', t: ri === 1 ? 'ishield' : 'wshield', n: 1 } : rollWeapon(r, ri < 2 ? 'high' : 'mid');
+      out.push({ it, p: [sl.x, sl.z], o: { rack: 1, yaw: rk.yaw } });
+      const am = it.k === 'w' && ammoFor(it.t, r); if (am) out.push({ it: am, p: [sl.x + Math.sin(rk.yaw) * 0.9, sl.z + Math.cos(rk.yaw) * 0.9] });
+    }));
     out.push({ it: { k: 'r', t: 'scale', n: 1 }, p: [-5, 1.2] }, { it: { k: 'r', t: 'helmet', n: 1 }, p: [-4, -1.5] });
     for (let i = 0; i < 3; i++) out.push({ it: { k: 'r', t: i === 2 ? 'helmet' : 'leather', n: 1 }, p: near(8, 16) });
     for (let i = 0; i < 6; i++) out.push({ it: { k: 'p', t: 'pack', n: 1, items: packContents(r, true) }, p: [-6 + r() * 4, (r() - 0.5) * 6] });
-    for (let i = 0; i < 4; i++) { const w = rollWeapon(r, 'mid'); const p = near(9, 20); out.push({ it: w, p }); const am = ammoFor(w.t, r); if (am) out.push({ it: am, p: [p[0] + 0.5, p[1] - 0.5] }); }
-    for (let i = 0; i < 14; i++) out.push({ it: { k: 'p', t: 'pack', n: 1, items: packContents(r, false) }, p: near(10, 22) });
+    for (let i = 0; i < 2; i++) { const w = rollWeapon(r, 'mid'); const p = near(9, 20); out.push({ it: w, p }); const am = ammoFor(w.t, r); if (am) out.push({ it: am, p: [p[0] + 0.5, p[1] - 0.5] }); }
+    out.push({ it: { k: 'r', t: 'wshield', n: 1 }, p: near(12, 22) });
+    for (let i = 0; i < 9; i++) out.push({ it: { k: 'p', t: 'pack', n: 1, items: packContents(r, false) }, p: near(10, 22) });
     for (let i = 0; i < 22; i++) out.push({ it: rollSupply(r), p: near(6, 22) });
     for (let i = 0; i < 8; i++) out.push({ it: rollSupply(r), p: near(22, 32) });
     // desert: weapons and supplies drift on the oasis around the ship
@@ -1285,22 +1390,29 @@ export class Game {
     this.spawnItems(out);
   }
   spawnItems(list) {
+    list = list.map(o => ({ ...o })); // positions may be adjusted below
     const add = [];
     // desert: anything that would fall into the oasis is set on the ship's deck instead
-    if (this.world.biome === 'desert') for (const o of list) if (!o.float && this.world.waterDepth(o.p[0], o.p[1]) > 0.2 && Math.hypot(o.p[0], o.p[1]) < 40) o.p = deckPoint(this.rand);
-    for (const { it, p } of list) {
+    if (this.world.biome === 'desert') for (const o of list) if (!o.float && !o.o && this.world.waterDepth(o.p[0], o.p[1]) > 0.2 && Math.hypot(o.p[0], o.p[1]) < 40) o.p = deckPoint(this.rand);
+    for (const { it, p, o } of list) {
       const id = 'i' + (this.itemSeq++);
-      this.addItem(id, it, p[0], p[1]);
-      add.push({ id, it, p: [r2(p[0]), r2(p[1])] });
+      this.addItem(id, it, p[0], p[1], o);
+      add.push({ id, it, p: [r2(p[0]), r2(p[1])], o });
     }
     if (add.length) this.net?.broadcast({ type: 'itemAdd', list: add });
   }
   requestDrop(list) { if (this.isHost) this.spawnItems(list); else this.net?.toHost({ type: 'drop', list }); }
-  addItem(id, it, x, z) {
+  addItem(id, it, x, z, o = null) {
     if (this.items.has(id)) return;
-    const W = this.world, mesh = buildItemMesh(it), float = W.waterDepth(x, z) > 0.3, y = float ? -0.04 : W.heightAt(x, z);
-    const ring = new THREE.Mesh(RING_GEO, RING_MAT); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; mesh.add(ring);
-    mesh.position.set(x, y + 0.02, z); mesh.rotation.y = Math.random() * 6.28;
+    const W = this.world, rack = !!(o && o.rack), float = !rack && W.waterDepth(x, z) > 0.3, y = float ? -0.04 : W.heightAt(x, z);
+    let mesh;
+    if (rack) { // standing on a weapon rack, leaning back against the crossbar
+      mesh = new THREE.Group(); const m = it.k === 'r' ? buildShieldMesh(it.t) : _bwm(it.t);
+      if (it.k === 'r') { m.position.set(0, 0.36, 0); m.rotation.x = -0.25; } else { m.rotation.x = -0.27; m.position.y = it.t === 'spear' || it.t === 'trident' ? 0.4 : WEAPONS[it.t]?.kind === 'bow' ? 0.72 : 0.06; }
+      mesh.add(m); mesh.rotation.y = o.yaw;
+    } else mesh = buildItemMesh(it);
+    const ring = new THREE.Mesh(RING_GEO, RING_MAT); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; mesh.add(ring); if (rack) ring.visible = false;
+    mesh.position.set(x, y + 0.02, z); if (!rack) mesh.rotation.y = Math.random() * 6.28;
     this.group.add(mesh);
     if (float) ring.visible = false; // things bob on the surface instead
     this.items.set(id, { id, it, pos: mesh.position, mesh, ring, float, ph: Math.random() * 6.28 });
@@ -1329,7 +1441,6 @@ export class Game {
     else if (it.k === 'k') { t.tracker = true; }
     else if (it.k === 'p') { for (const x of it.items || []) this.grant(t, x); if (me) this.hud.announce('', 'Supply pack: ' + (it.items || []).map(itemLabel).join(', '), 3); this.audio.play('pickup', t.pos); return; }
     else if (it.t === 'canteen') t.inv.canteen = 3;
-    else if (it.t === 'iodine') t.inv.c.iodine += 5;
     else t.inv.c[it.t] = (t.inv.c[it.t] || 0) + (it.n || 1);
     this.picked(t, it);
   }
@@ -1352,6 +1463,11 @@ export class Game {
       this.interactAction = () => { if (this.isHost) this.hostPickup(t, id); else this.net.toHost({ type: 'pick', id }); };
       return;
     }
+    for (const cr of this.crates || []) if (!cr.open && Math.hypot(cr.x - p.x, cr.z - p.z) < 1.9 && Math.abs(cr.y - p.y) < 1.5) {
+      this.interactPrompt = 'Pry open the crate';
+      this.interactAction = () => { if (t.channel) return; t.channel = { key: 'crate', t: 0, dur: 1.3, label: 'Prying the lid', crate: cr.id }; this.audio.play('crate', t.pos, 0.6); };
+      return;
+    }
     for (const a of this.animals) if (!a.alive && !a.taken && a.pos.distanceTo(p) < 2.4) {
       const n = { rabbit: 1, deer: 3, boar: 2 }[a.kind];
       this.interactPrompt = `Butcher the ${a.kind} (+${n} meat)`;
@@ -1371,11 +1487,6 @@ export class Game {
       return;
     }
     const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
-    if (!(t.camo > 60) && this.world.waterDepth(p.x, p.z) < 0.05 && this.world.heightAt(p.x, p.z) < 1.4 && [[3, 0], [-3, 0], [0, 3], [0, -3]].some(([dx, dz]) => this.world.waterDepth(p.x + dx, p.z + dz) > 0.2)) {
-      this.interactPrompt = 'Cover yourself in mud (camouflage)';
-      this.interactAction = () => { if (!t.channel) t.channel = { key: 'mud', t: 0, dur: 3, label: 'Smearing mud' }; };
-      return;
-    }
     if (this.world.waterDepth(p.x, p.z) > 0.15 || this.world.waterDepth(p.x + fx * 1.6, p.z + fz * 1.6) > 0.25) {
       this.interactPrompt = t.inv.canteen >= 0 && t.inv.canteen < 3 ? 'Drink & fill canteen' : 'Drink water';
       this.interactAction = () => this.useItem(t, 'water');
@@ -1424,9 +1535,8 @@ export class Game {
       case 'water':
         t.thirst = Math.min(100, t.thirst + 35);
         if (t.inv.canteen >= 0) t.inv.canteen = 3;
-        if (c.iodine > 0) c.iodine--; else if (Math.random() < 0.06) { I.poison += 10; msg('The water made you sick…'); }
         break;
-      case 'mud': t.camo = 180; msg('Covered in mud. You blend into the forest floor.'); break;
+      case 'crate': if (this.isHost) this.hostOpenCrate(ch.crate); else this.net?.toHost({ type: 'crate', id: ch.crate }); break;
       case 'stones': t.inv.ammo.stone += 4; this.picked(t, { k: 'a', t: 'stone', n: 4 }); break;
       case 'berries':
         if (ch.berry === 'poison') { I.poison += 38; t.hunger = Math.min(100, t.hunger + 5); msg('Those berries were poisonous!'); }
@@ -1504,7 +1614,7 @@ export class Game {
   animate(t, dt) {
     const m = t.model, R = t.remote, sim = this.isSim(t);
     m.setWeapon(t.weapon.t); m.setCamo(t.camo > 0);
-    if (sim) m.setArmor(t.armor.body?.t || '', !!t.armor.head); else m.setArmor(R.armor || '', !!R.helmet);
+    if (sim) m.setArmor(t.armor.body?.t || '', !!t.armor.head, t.armor.shield?.t || ''); else m.setArmor(R.armor || '', !!R.helmet, R.shield || '');
     m.obj.position.copy(t.pos); m.obj.rotation.y = t.yaw;
     m.blob.visible = t.alive && !t.swim; m.blob.position.y = this.world.heightAt(t.pos.x, t.pos.z) - t.pos.y + 0.03;
     const climbing = sim ? !!((t.climb && !t.climb.perched) || t.onLadder) : !!(R.flags & 512), perched = sim ? t.perched : !!(R.flags & 1024);
@@ -2159,14 +2269,14 @@ export class Game {
     const wd = t.wdef; if (wd.ammo && t.inv.ammo[wd.ammo] > 0) f |= 128;
     if (t.sleeping) f |= 256; if ((t.climb && !t.climb.perched) || t.onLadder) f |= 512; if (t.perched) f |= 1024;
     if (t.knockT > 0) f |= 2048; if (t.charge > 0.3) f |= 4096; if (t.throwAimT > 0.1) f |= 8192; if (t.flinchT > 0) f |= 16384; if (t.rollT > 0) f |= 32768; if (t.dive) f |= 65536; if (t.camo > 0) f |= 131072; if (t.emote) f |= 262144;
-    return [t.id, r2(t.pos.x), r2(t.pos.y), r2(t.pos.z), r3(t.yaw), r3(t.pitch), f, a ? ANIMS.indexOf(a.anim) + 1 : 0, a ? r3(a.t) : 0, a ? r3(a.dur) : 0, t.weapon.t, Math.round(t.hp), t.kills, r3(t.draw), t.armor.body?.t || 0, t.armor.head ? 1 : 0];
+    return [t.id, r2(t.pos.x), r2(t.pos.y), r2(t.pos.z), r3(t.yaw), r3(t.pitch), f, a ? ANIMS.indexOf(a.anim) + 1 : 0, a ? r3(a.t) : 0, a ? r3(a.dur) : 0, t.weapon.t, Math.round(t.hp), t.kills, r3(t.draw), t.armor.body?.t || 0, t.armor.head ? 1 : 0, t.armor.shield?.t || 0];
   }
   unpack(t, d) {
     const R = t.remote;
     R.p.set(d[1], d[2], d[3]); R.yaw = d[4]; R.pitch = d[5]; R.flags = d[6];
     const anim = d[7] ? ANIMS[d[7] - 1] : 0;
     if (anim && (anim !== R.anim || d[8] < R.at - 0.2)) { R.anim = anim; R.at = d[8]; R.dur = d[9]; } else if (!anim) R.anim = 0;
-    R.wt = d[10]; t.hp = d[11]; t.kills = d[12]; R.draw = d[13]; R.armor = d[14] || ''; R.helmet = d[15] || 0;
+    R.wt = d[10]; t.hp = d[11]; t.kills = d[12]; R.draw = d[13]; R.armor = d[14] || ''; R.helmet = d[15] || 0; R.shield = d[16] || '';
     R.last = d;
   }
   netTick(dt) {
@@ -2189,6 +2299,7 @@ export class Game {
       N.on('hit', (m) => { const o = this.findTarget(m.target); if (!o) return; if (o.isMutt) this.damageMutt(o, m.d); else if (this.isSim(o)) this.applyDamage(o, m.d); else N.send(o.owner, { type: 'dmg', d: m.d }); });
       N.on('proj', (m, from) => { N.broadcast(m, from); this.remoteProj(m); });
       N.on('pick', (m, from) => { const t = this.tributes.find(x => x.owner === from); if (t) this.hostPickup(t, m.id); });
+      N.on('crate', (m) => this.hostOpenCrate(m.id));
       N.on('drop', (m) => this.spawnItems(m.list.slice(0, 40)));
       N.on('fire', (m, from) => { N.broadcast(m, from); this.addFire(m.id, m.x, m.z); });
       N.on('nest', (m, from) => { N.broadcast(m, from); this.dropNest(m.i, m.by, false); });
@@ -2219,7 +2330,8 @@ export class Game {
       });
       N.on('dmg', (m) => this.applyDamage(this.me, m.d));
       N.on('grant', (m) => this.grant(this.me, m.it));
-      N.on('itemAdd', (m) => { for (const i of m.list) this.addItem(i.id, i.it, i.p[0], i.p[1]); });
+      N.on('itemAdd', (m) => { for (const i of m.list) this.addItem(i.id, i.it, i.p[0], i.p[1], i.o); });
+      N.on('crate', (m) => this.openCrate(m.id));
       N.on('itemDel', (m) => this.removeItem(m.id));
       N.on('proj', (m) => { if (m.o !== this.myId) this.remoteProj(m); });
       N.on('fire', (m) => this.addFire(m.id, m.x, m.z));
@@ -2244,6 +2356,8 @@ export class Game {
     window.removeEventListener('mouseup', this.onMouseUp); this.app.renderer.domElement.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('contextmenu', this.onCtx); document.removeEventListener('pointerlockchange', this.onLock);
     for (const t of this.tributes) this.scene.remove(t.model.obj);
+    for (const c of this.cacheCols || []) this.world.removeCollider(c);
+    this.touch?.destroy();
     this.scene.remove(this.group);
     this.world.fireLight.intensity = 0;
     this.hud.destroy();
