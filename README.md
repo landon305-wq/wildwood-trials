@@ -64,3 +64,11 @@ Real sound recordings (crows, bow, sword swoosh, punch, splash, church bell, fir
 - Ghost Monster Voice Moaning & Growling by qubodup: https://opengameart.org/content/ghost-monster-voice-moaning-growling
 - Heartbeat sounds by bart: https://opengameart.org/content/heartbeat-sounds
 - Horror SFX by TinyWorlds — jump scares: https://opengameart.org/content/horror-sfx
+- Cannon fire by Thimras: https://opengameart.org/content/cannon-fire
+- Muffled Distant Explosion by NenadSimic: https://opengameart.org/content/muffled-distant-explosion
+- 5 Hit Sounds + Dying by TinyWorlds — voices: https://opengameart.org/content/5-hit-sounds-dying
+- Hurt / Death sound effect for character by Badre-Eddine: https://opengameart.org/content/hurt-death-sound-effect-for-character
+- Male Grunt/Yelling sounds by HaelDB (used under CC0): https://opengameart.org/content/male-gruntyelling-sounds
+- Female Hurt Grunts & Groans by Nocturnal_Vanguard: https://opengameart.org/content/female-hurt-grunts-groans
+- Female high-pitched scream SFX by WuxiaScrub: https://opengameart.org/content/female-high-pitched-scream-sfx
+- Horror scream1 by Vinrax: https://opengameart.org/content/horror-scream1

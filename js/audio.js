@@ -417,7 +417,7 @@ export class AudioEngine {
   // Cannon: sharp crack, punchy mid-range boom and a rolling (not muddy) tail. Uses its own clean limiter.
   cannon() {
     const ctx = this.ctx; if (!ctx) return;
-    if (this.playCustom('cannon', { gain: 1.4, pan: 0 })) return;
+    if (this.playCustom('cannon', { gain: 1.4, pan: 0 })) { setTimeout(() => this.playCustom('cannon_tail', { gain: 1.1, pan: 0 }), 90); return; }
     const t = ctx.currentTime, bus = this.loudBus(1.15);
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 55; hp.connect(bus);
     const send = ctx.createGain(); send.gain.value = 0.5; hp.connect(send); send.connect(this.verbIn);
@@ -502,7 +502,7 @@ export class AudioEngine {
       case 'heavySwing': this.noise(t, 0.35, 'bandpass', 300, 0.45, o, 1.2, 1400); break;
       case 'hit': this.tone(t, 'sine', 160, 55, 0.18, 0.6, o); this.noise(t, 0.1, 'lowpass', 1400, 0.5, o); break;
       case 'slashHit': this.tone(t, 'sine', 140, 60, 0.15, 0.45, o); this.noise(t, 0.16, 'bandpass', 2200, 0.35, o, 2, 800); break;
-      case 'clang': for (const [f, v] of [[820, .3], [1240, .2], [1770, .15], [2630, .1]]) this.tone(t, 'sine', f, f * 0.99, 0.6, v, o); this.noise(t, 0.05, 'highpass', 3000, 0.4, o); o.connect(this.verbIn); break;
+      case 'clang': this.noise(t, 0.07, 'bandpass', 1900, 0.55, o, 1.2); this.noise(t, 0.16, 'lowpass', 700, 0.4, o); this.tone(t, 'triangle', 240, 120, 0.06, 0.25, o); break;
       case 'bow': this.tone(t, 'triangle', 190, 120, 0.15, 0.4, o); this.noise(t, 0.12, 'bandpass', 1500, 0.2, o, 1, 600); break;
       case 'throw': this.noise(t, 0.25, 'bandpass', 700, 0.3, o, 2, 2000); break;
       case 'thunk': this.tone(t, 'sine', 220, 90, 0.08, 0.4, o); this.noise(t, 0.06, 'lowpass', 900, 0.4, o); break;
@@ -532,7 +532,7 @@ export class AudioEngine {
       case 'caw': for (let i = 0; i < 3; i++) { const s = t + i * (0.32 + Math.random() * 0.1); this.tone(s, 'sawtooth', 900, 560, 0.24, 0.22, o); this.noise(s, 0.22, 'bandpass', 1500, 0.3, o, 3, 1100); } o.connect(this.verbIn); break;
       case 'roll': this.noise(t, 0.4, 'bandpass', 350, 0.35, o, 1, 900); this.tone(t + 0.25, 'sine', 120, 60, 0.12, 0.3, o); break;
       case 'grab': this.tone(t, 'sine', 140, 55, 0.25, 0.7, o); this.noise(t, 0.18, 'lowpass', 600, 0.6, o); this.noise(t + 0.3, 0.2, 'lowpass', 300, 0.7, o); break;
-      case 'parry': for (const [f, v] of [[1350, .35], [1980, .25], [2760, .18], [3900, .1]]) this.tone(t, 'sine', f, f * 0.98, 0.7, v, o); this.noise(t, 0.04, 'highpass', 4000, 0.6, o); o.connect(this.verbIn); break;
+      case 'parry': this.noise(t, 0.18, 'bandpass', 2600, 0.55, o, 1.6, 1200); this.noise(t, 0.08, 'lowpass', 900, 0.5, o); this.tone(t, 'triangle', 300, 140, 0.08, 0.3, o); break;
       case 'bell': for (let i = 0; i < 3; i++) for (const [f, v] of [[392, .3], [784, .18], [1176, .1], [1568, .06]]) this.tone(t + i * 1.1, 'sine', f, f, 2.6, v, o, 0.005); o.connect(this.verbIn); break;
       case 'hiss': this.noise(t, 3.5, 'highpass', 2500, 0.25, o, 0.5); break;
       case 'chop': this.tone(t, 'triangle', 210, 95, 0.16, 0.55, o); this.noise(t, 0.12, 'bandpass', 1300, 0.5, o, 1.5); this.noise(t + 0.05, 0.5, 'highpass', 3000, 0.12, o, 0.5); break;
@@ -540,7 +540,7 @@ export class AudioEngine {
       case 'gasp': this.noise(t, 0.35, 'bandpass', 1400, 0.3, o, 1.2, 700); break;
       case 'ping': this.tone(t, 'sine', 1480, 1420, 0.5, 0.18, o); this.tone(t + 0.18, 'sine', 1480, 1420, 0.6, 0.07, o); o.connect(this.verbIn); break;
       case 'buzz': for (const f of [210, 216, 431]) this.tone(t, 'sawtooth', f, f * 1.02, 1.1, 0.05, o); this.noise(t, 1.1, 'bandpass', 900, 0.08, o, 3); break;
-      case 'armor': this.tone(t, 'square', 420, 300, 0.08, 0.15, o); this.noise(t, 0.08, 'bandpass', 2500, 0.3, o, 2); break;
+      case 'armor': this.noise(t, 0.09, 'lowpass', 900, 0.35, o); this.tone(t, 'sine', 140, 80, 0.07, 0.3, o); break;
       case 'climb': this.noise(t, 0.12, 'bandpass', 900, 0.15, o, 1.2); break;
       case 'ignite': this.noise(t, 0.6, 'bandpass', 600, 0.3, o, 0.8, 2000); break;
       case 'deer': this.tone(t, 'sawtooth', 500, 300, 0.3, 0.08, o); break;
